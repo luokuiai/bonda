@@ -1,0 +1,36 @@
+schema: spec-driven
+
+context: |
+  Language: zh-CN
+  All artifacts must be written in zh-CN.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  Bonda 是 Go 应用集成网关。业务后端决定用户与租户的访问权限，网关执行授权，工具负责数据权限。
+  docs/design.md 描述目标架构，docs/protocol.md 和 docs/openapi.yaml 供前后端联调。
+
+rules:
+  specs:
+    - 对受保护资源覆盖正常访问、授权失败和凭据隔离场景。
+  tasks:
+    - 通信协议变更同步检查联调文档和 OpenAPI，列出可执行的验证步骤。
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
