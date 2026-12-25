@@ -3,24 +3,43 @@ info:
   title: Bonda HTTP 协议
   version: 1.0.0
   description: |
-    设计契约，尚未实现。前端调用 Bonda 的会话接口。Bonda 调用业务系统的授权接口。
+    Header 模式下前端调用 Bonda 的会话接口。Bonda 对每次访问调用业务系统的授权接口。
     /check、X-Auth-Token 和 SESSION 均为示例。实际部署以 auth.url 和 auth.credential 为准。
 servers:
   - url: https://admin.example.com
     description: Bonda 对外服务所在的主机
 paths:
+  /healthz:
+    get:
+      operationId: checkHealth
+      summary: 确认网关进程能够响应请求
+      responses:
+        '204': {description: 进程可响应 HTTP 请求}
   /_bonda/api/v1/services/{service}/session:
     parameters:
       - name: service
         in: path
         required: true
-        schema: {type: string, minLength: 1}
+        schema: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
         example: reports
       - name: Origin
         in: header
         required: true
         schema: {type: string}
         example: https://admin.example.com
+    options:
+      operationId: sessionPreflight
+      summary: 校验控制接口来源并声明跨源请求策略
+      responses:
+        '204':
+          description: 仅允许显式配置的来源、凭据头及上下文头
+          headers:
+            Access-Control-Allow-Origin: {schema: {type: string}}
+            Access-Control-Allow-Credentials: {schema: {type: string, enum: ['true']}}
+            Access-Control-Allow-Methods: {schema: {type: string, example: 'POST, DELETE, OPTIONS'}}
+            Access-Control-Allow-Headers: {schema: {type: string}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UnknownService'}
     post:
       operationId: createSession
       summary: 使用业务凭据建立或替换本服务的会话
@@ -38,11 +57,12 @@ paths:
               example: '__Host-bonda-reports=<opaque-id>; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=1800'
             Cache-Control:
               schema: {type: string, enum: [no-store]}
+        '400': {description: 凭据或上下文存在歧义}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/UnknownService'}
         '502': {description: 授权接口响应不符合契约}
-        '503': {description: 授权服务或会话存储不可用}
+        '503': {description: 授权服务不可用}
         '504': {description: 授权超时}
     delete:
       operationId: revokeSession
@@ -63,7 +83,6 @@ paths:
               example: '__Host-bonda-reports=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0'
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/UnknownService'}
-        '503': {description: 无法确认服务端会话已撤销}
   /check:
     servers:
       - url: https://auth.example.com
@@ -86,7 +105,7 @@ paths:
       - name: X-Forwarded-Uri
         in: header
         required: true
-        description: 外部访问路径，不包含查询串
+        description: URL 转义后的外部访问路径，不包含查询串。开启 stripPrefix 时仍保留完整公开前缀。
         schema: {type: string, pattern: '^/[^?#]*$'}
         example: /apps/reports/api/query
       - $ref: '#/components/parameters/TenantContext'
@@ -134,4 +153,4 @@ components:
           schema: {type: string, enum: [no-store]}
     Unauthorized: {description: 登录凭据缺失或失效}
     Forbidden: {description: 访问被拒绝}
-    UnknownService: {description: 当前站点没有对应的服务}
+    UnknownService: {description: 当前站点没有对应的服务或使用业务 Cookie 模式}
