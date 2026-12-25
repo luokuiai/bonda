@@ -1,0 +1,63 @@
+name: Docker
+
+on:
+  push:
+    branches: [develop, 'hotfix-*']
+    tags: ['v*']
+  pull_request:
+    branches: [develop, 'hotfix-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.event.deleted != true
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Docker Hub tags
+        id: release
+        if: github.event_name == 'push'
+        env:
+          IMAGE: docker.io/${{ vars.DOCKERHUB_NAMESPACE || github.repository_owner }}/bonda
+        run: |
+          version_pattern='^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ "$GITHUB_REF" == refs/heads/develop ]]; then
+            tags="$IMAGE:dev"
+          elif [[ "$GITHUB_REF" == refs/heads/hotfix-* ]]; then
+            tags="$IMAGE:hotfix"
+          elif [[ "$GITHUB_REF" =~ $version_pattern ]]; then
+            tags="$IMAGE:${GITHUB_REF#refs/tags/v},$IMAGE:${BASH_REMATCH[1]}.${BASH_REMATCH[2]},$IMAGE:latest"
+          else
+            echo "No release tags for this ref. Building only."
+            exit 0
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to Docker Hub
+        if: steps.release.outputs.tags != ''
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build Linux images
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.release.outputs.tags }}
+          push: ${{ steps.release.outputs.tags != '' }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
