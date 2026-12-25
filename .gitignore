@@ -1,0 +1,8 @@
+/bin/
+/bonda
+/bonda.exe
+/bonda.yaml
+.env
+.env.*
+!.env.example
+/coverage.out
