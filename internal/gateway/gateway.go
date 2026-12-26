@@ -119,8 +119,9 @@ func (transport *toolTransport) RoundTrip(request *http.Request) (*http.Response
 		response.Body.Close()
 		return nil, errors.New("unsupported tool response")
 	}
+	upstreamResponse(request, response)
 	for name := range response.Header {
-		if strings.HasPrefix(name, "Access-Control-") || name == "Set-Cookie" || name == "Refresh" {
+		if strings.HasPrefix(name, "Access-Control-") || name == "Refresh" {
 			response.Header.Del(name)
 		}
 	}
@@ -174,8 +175,15 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			toolRequest.URL.RawPath = "/" + parts[len(parts)-1]
 			toolRequest.Header.Set("X-Forwarded-Prefix", prefix)
 		}
-		if svc.Mode == "auth_proxy" {
+		switch svc.Mode {
+		case "auth_proxy":
 			toolRequest.Header.Set(svc.IdentityHeader, grant.subject.user)
+			if svc.TenantHeader != "" {
+				toolRequest.Header.Set(svc.TenantHeader, grant.subject.tenant)
+			}
+		case "passthrough":
+			toolRequest = upstreamRequest(request, toolRequest, id, svc.UpstreamCookies, grant.subject,
+				grant.login(gateway.cfg.Auth.Credential.Name), gateway.cfg.upstreamCookieKey)
 		}
 		if err := gateway.proxies[id].ServeHTTP(response, toolRequest, next); err != nil {
 			response.WriteHeader(http.StatusBadGateway)

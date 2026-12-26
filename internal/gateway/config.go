@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +33,9 @@ type config struct {
 		TTL            time.Duration
 		AllowedOrigins []string `yaml:"allowedOrigins"`
 	}
+	UpstreamCookieKeyEnv string `yaml:"upstreamCookieKeyEnv"`
+	upstreamCookieKey    []byte
+
 	Services map[string]service
 }
 
@@ -42,11 +46,15 @@ type service struct {
 	Upstream       string
 	Mode           string
 	IdentityHeader string `yaml:"identityHeader"`
+	TenantHeader   string `yaml:"tenantHeader"`
+
+	UpstreamCookies []string `yaml:"upstreamCookies"`
 }
 
 var (
 	serviceID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	fieldName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+	envName   = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 	hostname  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 )
 
@@ -151,15 +159,35 @@ func (cfg *config) validate() error {
 			return fmt.Errorf("invalid or duplicate route for %q", id)
 		}
 		routes[svc.Host+svc.Path] = true
+		if svc.Mode != "passthrough" && len(svc.UpstreamCookies) > 0 {
+			return fmt.Errorf("unexpected upstream cookies for %q", id)
+		}
+		if svc.Mode != "auth_proxy" && (svc.IdentityHeader != "" || svc.TenantHeader != "") {
+			return fmt.Errorf("unexpected identity header for %q", id)
+		}
 		switch svc.Mode {
 		case "auth_proxy":
 			if !customHeader(svc.IdentityHeader) || names[http.CanonicalHeaderKey(svc.IdentityHeader)] {
 				return fmt.Errorf("invalid identity header for %q", id)
 			}
-		case "gateway_only":
-			if svc.IdentityHeader != "" {
-				return fmt.Errorf("unexpected identity header for %q", id)
+			if svc.TenantHeader != "" && (!auth.TenantRequired || !customHeader(svc.TenantHeader) ||
+				names[http.CanonicalHeaderKey(svc.TenantHeader)] || strings.EqualFold(svc.IdentityHeader, svc.TenantHeader)) {
+				return fmt.Errorf("invalid tenant header for %q", id)
 			}
+		case "passthrough":
+			var cookie string
+			if credential.Type == "cookie" {
+				cookie = credential.Name
+			}
+			if !validUpstreamCookies(svc.UpstreamCookies, cookie) {
+				return fmt.Errorf("invalid upstream cookie allowlist for %q", id)
+			}
+			key, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(cfg.UpstreamCookieKeyEnv))
+			if !envName.MatchString(cfg.UpstreamCookieKeyEnv) || err != nil || len(key) != 32 {
+				return errors.New("upstreamCookieKeyEnv must reference a base64-encoded 32-byte key")
+			}
+			cfg.upstreamCookieKey = key
+		case "gateway_only":
 		default:
 			return fmt.Errorf("unsupported mode for %q", id)
 		}

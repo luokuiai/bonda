@@ -1,6 +1,6 @@
 # Bonda HTTP 协议 v1
 
-这份协议供业务后端、前端和网关联调使用。接口定义见 [OpenAPI](openapi.yaml)，完整配置见 [示例](../bonda.example.yaml)。当前版本以可信 HTTPS 入口、同站浏览器、单副本和普通 HTTP 请求为前提。
+这份协议供业务后端、前端和网关联调使用。接口定义见 [OpenAPI](openapi.yaml)，完整配置见 [示例](../bonda.example.yaml)。浏览器通过可信 HTTPS 入口同站访问。默认配置使用内存会话并代理普通 HTTP 请求。
 
 ## 两个调用方向
 
@@ -131,7 +131,7 @@ Cache-Control: no-store
 
 ## 上游隔离
 
-只将路由允许的头转发给上游。清除业务凭据、租户选择头、网关 Cookie 和外部注入的身份头。示例中，报表应用通过 `X-Remote-User` 接收经验证的用户标识，文件应用只检查入口权限。禁止直接访问受保护的上游。
+每次授权通过后，网关清除业务凭据、租户选择头、网关 Cookie 和客户端声明的身份。`auth_proxy` 将授权响应的 `X-Bonda-User` 写入 `identityHeader` 指定的请求头，启用 `auth.tenantRequired` 后可用 `tenantHeader` 传递 `X-Bonda-Tenant`。`gateway_only` 只检查入口权限。两者均过滤工具 Cookie。`passthrough` 保留工具原生登录，表单提交只转发经 `session.allowedOrigins` 校验的 `Origin`。网关仅按 `upstreamCookies` 名单封装和还原工具 Cookie，浏览器使用 `__Host-bonda-up.<服务 ID>.<原名>`，换服务、用户、租户或登录凭据后旧值失效。工具退出时须撤销旧会话，防止同一次业务登录内重放。禁止绕过网关直连上游，只有相互信任的应用才能共享浏览器来源。
 
 当前版本透传 Accept、语言、压缩、内容类型、范围和条件请求头及 User-Agent。保留请求体与原始查询，业务凭据不得放入其中。工具响应删除 `Set-Cookie`、`Refresh` 和 `Access-Control-*`。CONNECT 和协议升级请求返回 `501`。
 

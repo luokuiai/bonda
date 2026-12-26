@@ -9,6 +9,27 @@ Apps can share a public hostname. The [example configuration](bonda.example.yaml
 | `/apps/reports/` | `http://reports:8080` | `auth_proxy` injects a verified user header |
 | `/apps/files/` | `http://files:8080` | `gateway_only` checks access without injecting an identity |
 
+## Upstream authentication
+
+Use `auth_proxy` when an app trusts Bonda to supply the verified user in `identityHeader`. Set `tenantHeader` (for example, `X-Remote-Tenant`) to pass the tenant confirmed by the authorization backend. This requires `auth.tenantRequired: true`. Use `gateway_only` when the app only needs an access check. Both modes discard upstream cookies.
+
+For an app with its own login form, add `wiki` under the existing `services` map and set `upstreamCookieKeyEnv` at the top level. Replace `sid` with the exact cookie names the app needs. Include the form's public origin in `session.allowedOrigins`.
+
+```yaml
+services:
+  wiki:
+    host: admin.example.com
+    path: /apps/wiki/
+    upstream: http://wiki:8080
+    mode: passthrough
+    upstreamCookies: [sid]
+upstreamCookieKeyEnv: BONDA_UPSTREAM_COOKIE_KEY
+```
+
+Generate 32 random bytes once (for example, `openssl rand -base64 32`) and supply the same Base64 value to each replica through `BONDA_UPSTREAM_COOKIE_KEY`. Keep the key out of the YAML file. In-memory gateway sessions still require routing to the original instance.
+
+Bonda checks access on every request. It encrypts each allowed cookie and binds it to the service, verified user, tenant, and current login. Changing the login or rotating the key requires signing in to the app again. The app must revoke its own session on logout. Apps that read login cookies from JavaScript cannot use these `HttpOnly` cookies.
+
 ## Run locally
 
 With Go 1.26 or later, run the following command from the repository root to start the health endpoint only.
@@ -39,7 +60,7 @@ Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that 
 
 Configure each app's public base URL so assets and API calls stay under its prefix. Bonda does not rewrite HTML or scripts and cannot infer which app owns a hardcoded `/api/` URL. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
 
-The gateway supports ordinary HTTP requests with an existing application cookie or a short-lived, in-memory session on a single instance. Upstream login cookies, Redis, WebSocket, and server-sent events are currently unsupported.
+Bonda can check an existing business cookie directly. For header-based credentials, create a short-lived gateway session first. Sessions use process memory by default.
 
 ## Run with Docker
 
