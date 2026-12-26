@@ -25,10 +25,10 @@ func (grant accessGrant) login(credential string) string {
 	return cookie.Value
 }
 
-func validUpstreamCookies(names []string, credential string) bool {
+func validUpstreamCookies(names []string, credential string, secure bool) bool {
 	for index, name := range names {
 		if (&http.Cookie{Name: name}).Valid() != nil || strings.Contains(name, "*") ||
-			strings.HasPrefix(name, cookiePrefix) || name == credential || slices.Contains(names[:index], name) {
+			reservedCookie(name, secure) || name == credential || slices.Contains(names[:index], name) {
 			return false
 		}
 	}
@@ -41,9 +41,10 @@ type upstreamCookies struct {
 	prefix string
 	names  []string
 	aead   cipher.AEAD
+	secure bool
 }
 
-func upstreamRequest(in, out *http.Request, id string, names []string, subject identity, login string, secret []byte) *http.Request {
+func upstreamRequest(in, out *http.Request, id string, names []string, subject identity, login string, secret []byte, secure bool) *http.Request {
 	out.Header.Del("Cookie")
 	out.Header.Del("Origin")
 	if len(secret) != 32 || subject.user == "" || login == "" {
@@ -62,7 +63,7 @@ func upstreamRequest(in, out *http.Request, id string, names []string, subject i
 	if err != nil {
 		return out
 	}
-	binding := upstreamCookies{cookiePrefix + "up." + id + ".", names, aead}
+	binding := upstreamCookies{cookiePrefixFor(secure) + "up." + id + ".", names, aead, secure}
 	for _, name := range names {
 		cookies := in.CookiesNamed(binding.prefix + name)
 		if len(cookies) == 1 {
@@ -94,7 +95,7 @@ func (binding upstreamCookies) open(cookie *http.Cookie, now time.Time) (string,
 
 func (binding upstreamCookies) wrap(cookie *http.Cookie, now time.Time) *http.Cookie {
 	wrapped := &http.Cookie{
-		Name: binding.prefix + cookie.Name, Path: "/", Secure: true, HttpOnly: true,
+		Name: binding.prefix + cookie.Name, Path: "/", Secure: binding.secure, HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, MaxAge: cookie.MaxAge, Expires: cookie.Expires,
 	}
 	if cookie.SameSite == http.SameSiteStrictMode {

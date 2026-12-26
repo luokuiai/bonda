@@ -73,6 +73,7 @@ func (gateway *handler) Provision(ctx caddy.Context) error {
 		} else {
 			gateway.store = newSessions(cfg.Session.TTL)
 		}
+		gateway.store.secure = cfg.Session.Secure
 	}
 	gateway.proxies = make(map[string]*reverseproxy.Handler)
 	for id, svc := range cfg.Services {
@@ -209,7 +210,7 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			}
 		case "passthrough":
 			toolRequest = upstreamRequest(request, toolRequest, id, svc.UpstreamCookies, grant.subject,
-				grant.login(gateway.cfg.Auth.Credential.Name), gateway.cfg.upstreamCookieKey)
+				grant.login(gateway.cfg.Auth.Credential.Name), gateway.cfg.upstreamCookieKey, gateway.cfg.Session.Secure)
 		}
 		copyStreamHeaders(toolRequest.Header, request.Header)
 		toolRequest, cancel := gateway.guard(request, toolRequest, id, grant)

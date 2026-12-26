@@ -99,7 +99,7 @@ services:
 
 Compose 中的 Traefik 或 Kubernetes 的 Ingress 控制器在业务入口按路径分流。将 `/_bonda/`、`/apps/reports/` 和 `/apps/files/` 转发给 Bonda，保留原始 `Host`、`Origin` 和路径，其余路径继续由业务系统处理。`upstream` 只需网关可达，可以使用内部服务名或 IP 和端口。
 
-无域名时，由现有 HTTPS 入口提供浏览器信任且包含该 IP 的证书。Header 会话和上游登录使用 `Secure` Cookie，普通内网 IP 上的明文 HTTP 无法承载这些 Cookie。
+无域名时，由现有 HTTPS 入口提供浏览器信任且包含该 IP 的证书。Header 会话和上游登录默认使用 `Secure` Cookie。隔离的开发网络可显式设置 `session.secure: false`，通过[局域网 HTTP 联调](protocol.md#局域网-http-联调)。该设置对所有服务生效，HTTP 流量中的凭据可能被截获。
 
 同一主机按完整路径段选择最长前缀。`/apps/reports2/` 不匹配 `/apps/reports/`。重复路由、保留路径、无效上游地址或未知模式会阻止配置启用。
 
