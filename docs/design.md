@@ -149,9 +149,17 @@ services:
 
 | 模式 | 会话与身份 | 适用条件 |
 | --- | --- | --- |
-| `auth_proxy` | 在授权成功后，Bonda 覆盖指定用户头 | 上游能识别可信代理，且用户无法直接访问上游 |
-| `gateway_only` | Bonda 管理入口权限，工具内部可能共享身份 | 工具可关闭登录，网络已隔离，共享状态符合业务要求 |
-| `passthrough` | 先检查业务授权，再保留工具自己的登录 | 工具仍需独立认证。独立域名和 Cookie 白名单避免凭据串用 |
+| `auth_proxy` | Bonda 将授权端确认的用户写入 `identityHeader`，可通过 `tenantHeader` 传递经确认的租户 | 工具信任代理注入的身份，且只允许网关访问 |
+| `gateway_only` | Bonda 只检查入口权限，不注入身份 | 工具可关闭登录，网络已隔离，共享身份符合业务要求 |
+| `passthrough` | Bonda 逐次检查业务授权，工具用自己的登录表单和 Cookie 维护会话 | 工具支持服务端会话，可明确列出登录所需的 Cookie 名称 |
+
+三种模式都清除客户端声明的身份、业务凭据和网关会话 Cookie。`auth_proxy` 和 `gateway_only` 不转发工具 Cookie。使用 `auth_proxy` 时，例如将 `tenantHeader` 设为 `X-Remote-Tenant`，其值来自授权响应的 `X-Bonda-Tenant`。配置 `tenantHeader` 时必须同时启用 `auth.tenantRequired`。
+
+使用 `passthrough` 时，将工具页面的公开来源加入 `session.allowedOrigins`。网关向工具转发通过校验的表单 `Origin` 和原始请求体。每个服务用 `upstreamCookies` 精确列出允许的名称，区分大小写，禁止通配符、业务 Cookie 名和 `__Host-bonda-` 保留前缀。
+
+例如，`wiki` 的 `sid` 在浏览器中保存为 `__Host-bonda-up.wiki.sid`。网关对值和有效期进行认证加密，绑定服务、原名、授权用户、租户及当前网关会话标识或业务 Cookie 值。切换账号、租户或登录凭据后，旧值无法用于新登录。浏览器 Cookie 仅限当前主机，使用 `Path=/`、`Secure`、`HttpOnly` 和 `SameSite=Lax`，保留上游更严格的 `Strict`。工具续期或删除时只更新对应的封装项。
+
+顶层 `upstreamCookieKeyEnv` 指定环境变量名。各副本使用同一份经 Base64 编码的 32 字节随机密钥，轮换后需重新登录工具。内存网关会话仍需由原实例处理。退出时工具必须撤销旧会话，否则同一业务登录下已复制且未过期的值仍可重放。依赖脚本读取原始 Cookie 或用同名 Cookie 区分多条路径的工具不适用此模式。
 
 上游应用负责数据权限和租户隔离。入口访问记录只能证明某次访问通过了网关。需要逐用户操作审计时，上游必须保留可区分的身份。
 

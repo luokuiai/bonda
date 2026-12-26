@@ -36,3 +36,10 @@ services:
     path: /apps/files/
     upstream: http://files:8080
     mode: gateway_only
+#   wiki:
+#     host: admin.example.com
+#     path: /apps/wiki/
+#     upstream: http://wiki:8080
+#     mode: passthrough
+#     upstreamCookies: [sid]
+# upstreamCookieKeyEnv: BONDA_UPSTREAM_COOKIE_KEY
