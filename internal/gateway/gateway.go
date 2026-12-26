@@ -64,13 +64,15 @@ func (gateway *handler) Provision(ctx caddy.Context) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	if cfg.Session.Driver == "redis" {
-		gateway.store, err = newRedisSessions(cfg.Session.Redis, cfg.Session.TTL)
-		if err != nil {
-			return err
+	if cfg.Auth.Credential.Type == "header" {
+		if cfg.Session.Driver == "redis" {
+			gateway.store, err = newRedisSessions(cfg.Session.Redis, cfg.Session.TTL)
+			if err != nil {
+				return err
+			}
+		} else {
+			gateway.store = newSessions(cfg.Session.TTL)
 		}
-	} else {
-		gateway.store = newSessions(cfg.Session.TTL)
 	}
 	gateway.proxies = make(map[string]*reverseproxy.Handler)
 	for id, svc := range cfg.Services {

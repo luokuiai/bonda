@@ -2,12 +2,20 @@
 
 Bonda is an application integration gateway for web apps. Your existing backend decides who can access each app. Bonda checks that decision on every request and proxies authorized traffic through embedded Caddy.
 
-Apps can share a public hostname. The [example configuration](bonda.example.yaml) routes two paths on `admin.example.com` to separate internal services.
+Embed trusted apps in your existing UI with a root-relative URL such as `<iframe src="/apps/reports/" title="Reports"></iframe>`. The frame shares the page's scheme, hostname or IPv4 address, and port. No extra public domain or port is required.
 
-| Public path | Internal service | Access mode |
+## Share the existing HTTPS entry point
+
+Use your existing router (for example, Traefik in Compose or an Ingress controller in Kubernetes) to forward app prefixes such as `/apps/reports/` to Bonda. Preserve `Host`, `Origin`, and the full path. Keep the rest of the site's routing unchanged.
+
+Choose a starting configuration based on how the browser authenticates with your backend.
+
+| Credentials | Example | Before loading the iframe |
 | --- | --- | --- |
-| `/apps/reports/` | `http://reports:8080` | `auth_proxy` injects a verified user header |
-| `/apps/files/` | `http://files:8080` | `gateway_only` checks access without injecting an identity |
+| Existing cookie | [One app](bonda.example.yaml) | Set the cookie name and ensure its path covers the app. Bonda uses no gateway session store. |
+| Token in a header | [Two apps](bonda.header.example.yaml) | Also forward `/_bonda/` and [create a session](docs/protocol.md) for each app. |
+
+For an IP-only site such as `https://192.168.1.20:8443`, set each service's `host` to `192.168.1.20` and `session.allowedOrigins` to `["https://192.168.1.20:8443"]`. Use a trusted certificate covering that IP at the entry point. Keep the same iframe URL.
 
 ## Upstream authentication
 
@@ -48,19 +56,15 @@ Expect `204 No Content`. This checks only that the process can respond. The serv
 
 ## Configure the gateway
 
-Copy `bonda.example.yaml` to `bonda.yaml`. Set the authorization URL, allowed origins, public host, path prefixes, and upstream addresses for your deployment. Invalid configuration stops startup.
+Copy the example for your credential type to `bonda.yaml`. Set the authorization URL, credential name, allowed origins, public host, path prefixes, and upstream addresses. Restrict upstream access to Bonda.
 
 ```sh
 go run ./cmd/bonda -config bonda.yaml
 ```
 
-Forward `/_bonda/` and the configured app paths through a trusted HTTPS ingress. Preserve the original `Host`, `Origin`, and path. Restrict upstream access to Bonda.
-
-Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that listens at `/`. In the example, the backend authorizes `/apps/reports/api/list`, then Bonda sends `/api/list` and `X-Forwarded-Prefix: /apps/reports` to the reports app. Safe upstream redirects are mapped back under `/apps/reports/`. The files app keeps its full path.
+Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that listens at `/`. In the header example, the backend authorizes `/apps/reports/api/list`, then Bonda sends `/api/list` and `X-Forwarded-Prefix: /apps/reports` to the reports app. Safe upstream redirects are mapped back under `/apps/reports/`. The files app keeps its full path.
 
 Configure each app's public base URL when possible. For a non-root service with `stripPrefix: true`, you can enable either or both compatibility options. Set `rewrite: true` to prefix root-relative assets, links, forms and API references in HTML and CSS. Bonda skips compressed, partial and oversized responses (2 MiB input, 4 MiB output) and leaves JavaScript unchanged. If scripts call `/api/` directly, set `rootPaths: [/api/]` on the service that owns it and forward `/api/` through your ingress. Each alias must start and end with `/` and cannot overlap another alias or app path on the same host, except the `/` catchall. Bonda authorizes the original public path and forwards the alias path and query unchanged. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
-
-Bonda can check an existing business cookie directly. For header-based credentials, create a short-lived gateway session first. Sessions use process memory by default.
 
 ## Run with Docker
 
@@ -77,7 +81,7 @@ To use a published image, replace `bonda:local` in `docker run` with a published
 
 ## Shared sessions
 
-For header-based authentication across multiple gateway instances, set `session.driver` to `redis` and add a `redis` block under `session`. Keep the existing `ttl` and `allowedOrigins`. For example, use the following settings for a remote Redis server with authentication.
+Header sessions use process memory by default and expire after 30 minutes. To share them across instances, merge the following settings into `session` and keep `allowedOrigins`. Cookie authentication still checks `allowedOrigins` but skips Redis setup entirely.
 
 ```yaml
 session:
@@ -131,6 +135,8 @@ go build -o bin/bonda ./cmd/bonda
 ```
 
 Run `go test -v ./internal/gateway` to exercise a real Caddy listener with local test servers for authorization and upstream apps.
+
+To test same-origin embedding without DNS, build `bin/bonda` and run `node tests/shared-origin.mjs` with OpenSSL, Node.js 24 or later, `playwright-core`, and `CHROMIUM` set to the browser executable. The test uses a temporary HTTPS entry point on loopback and accepts its self-signed certificate in the test browser context. It checks session creation, iframe and API requests on the same IP and port, and rejection of an unlisted origin on a different port.
 
 For a browser smoke test, build `bin/bonda` and run `node tests/datasette.mjs` from the repository root. The test uses a temporary SQLite database, a local authorization server and Chromium. It checks navigation under `/apps/data/`, assets, deep reloads, a form, the JSON API and denial after logout. Use Node.js 24 or later with `playwright-core` (tested with 1.66.1), set `CHROMIUM` to your Chromium executable and put Datasette 0.65.7 on `PATH`. With upstream login and audit support also installed, add `--integrated` to check native login, logout and request IDs.
 

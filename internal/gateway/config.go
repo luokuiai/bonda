@@ -127,8 +127,10 @@ func (cfg *config) validate() error {
 	}
 	switch cfg.Session.Driver {
 	case "redis":
-		if err := cfg.Session.Redis.validate(); err != nil {
-			return err
+		if auth.Credential.Type == "header" {
+			if err := cfg.Session.Redis.validate(); err != nil {
+				return err
+			}
 		}
 	case "memory":
 	default:
