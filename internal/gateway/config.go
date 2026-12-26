@@ -46,6 +46,8 @@ type service struct {
 	Host           string
 	Path           string
 	StripPrefix    bool `yaml:"stripPrefix"`
+	Rewrite        bool
+	RootPaths      []string `yaml:"rootPaths"`
 	Upstream       string
 	Mode           string
 	IdentityHeader string `yaml:"identityHeader"`
@@ -172,11 +174,12 @@ func (cfg *config) validate() error {
 	}
 	routes := make(map[string]bool)
 	for id, svc := range cfg.Services {
-		path, err := url.ParseRequestURI(svc.Path)
 		if !serviceID.MatchString(id) || !hostname.MatchString(svc.Host) || !endpoint(svc.Upstream, true) ||
-			err != nil || path.Path != svc.Path || !strings.HasSuffix(svc.Path, "/") ||
-			AmbiguousPath(path) || reserved(svc.Path) || routes[svc.Host+svc.Path] {
+			!validRoute(svc.Path) || routes[svc.Host+svc.Path] {
 			return fmt.Errorf("invalid or duplicate route for %q", id)
+		}
+		if (svc.Rewrite || len(svc.RootPaths) > 0) && (!svc.StripPrefix || svc.Path == "/") {
+			return fmt.Errorf("rewrite and rootPaths require a stripped subpath for %q", id)
 		}
 		routes[svc.Host+svc.Path] = true
 		if svc.Mode != "passthrough" && len(svc.UpstreamCookies) > 0 {
@@ -212,7 +215,27 @@ func (cfg *config) validate() error {
 			return fmt.Errorf("unsupported mode for %q", id)
 		}
 	}
+	for id, svc := range cfg.Services {
+		for _, path := range svc.RootPaths {
+			if !validRoute(path) || path == "/" {
+				return fmt.Errorf("invalid root path for %q", id)
+			}
+			alias := svc.Host + path
+			for route := range routes {
+				if route != svc.Host+"/" && (strings.HasPrefix(route, alias) || strings.HasPrefix(alias, route)) {
+					return fmt.Errorf("overlapping root path for %q", id)
+				}
+			}
+			routes[alias] = true
+		}
+	}
 	return nil
+}
+
+func validRoute(raw string) bool {
+	path, err := url.ParseRequestURI(raw)
+	return err == nil && path.Path == raw && strings.HasPrefix(raw, "/") &&
+		strings.HasSuffix(raw, "/") && !AmbiguousPath(path) && !reserved(raw)
 }
 
 func customHeader(name string) bool {
@@ -225,7 +248,15 @@ func customHeader(name string) bool {
 func (cfg *config) match(host, path string) string {
 	var selected string
 	for id, svc := range cfg.Services {
-		if svc.Host == host && strings.HasPrefix(path, svc.Path) && len(svc.Path) > len(cfg.Services[selected].Path) {
+		if svc.Host != host {
+			continue
+		}
+		for _, root := range svc.RootPaths {
+			if strings.HasPrefix(path, root) {
+				return id
+			}
+		}
+		if strings.HasPrefix(path, svc.Path) && len(svc.Path) > len(cfg.Services[selected].Path) {
 			selected = id
 		}
 	}

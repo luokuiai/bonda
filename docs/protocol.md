@@ -25,7 +25,7 @@
 
 浏览器可能同时携带两个 Cookie。网关只读取匹配服务的会话，授权时使用该服务的 ID 和完整外部路径。撤销一个会话不影响另一个。共享来源的应用必须相互信任，并将静态资源、API 和跳转配置在自己的前缀下。
 
-`stripPrefix` 默认关闭。示例中报表应用开启该选项，授权通过后仅剥离一次 `/apps/reports`，向上游注入 `X-Forwarded-Prefix: /apps/reports`。根路由和保留模式不发送此头。客户端提供的同名头始终丢弃。上游仍需配置公开基址，网关不会重写页面中的资源和 API 地址。
+`stripPrefix` 默认关闭。示例中报表应用开启该选项，授权通过后仅剥离一次 `/apps/reports`，向上游注入 `X-Forwarded-Prefix: /apps/reports`。根路由和保留模式不发送此头。客户端提供的同名头始终丢弃。仅启用剥离的非根服务可独立开启 `rewrite` 或配置非空的 `rootPaths`。`rewrite` 默认关闭，开启后为 HTML 和 CSS 中可识别的根相对地址补上服务前缀，脚本内容保持原样。`rootPaths` 默认为 `[]`。配置 `rootPaths: [/api/]` 后，浏览器访问 `/api/list?page=2` 时，网关以 `reports` 和原始外部路径 `/api/list` 授权，向上游原样转发路径、转义和查询串，仍发送 `X-Forwarded-Prefix: /apps/reports`。指向同一服务别名的 `Location` 保留该别名。别名必须是以 `/` 开头和结尾的合法非根路径，与同一主机上的其他别名和服务主路径不得重复或相互嵌套，主路径 `/` 兜底路由除外。
 
 ## 接入配置示例
 

@@ -58,7 +58,7 @@ Forward `/_bonda/` and the configured app paths through a trusted HTTPS ingress.
 
 Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that listens at `/`. In the example, the backend authorizes `/apps/reports/api/list`, then Bonda sends `/api/list` and `X-Forwarded-Prefix: /apps/reports` to the reports app. Safe upstream redirects are mapped back under `/apps/reports/`. The files app keeps its full path.
 
-Configure each app's public base URL so assets and API calls stay under its prefix. Bonda does not rewrite HTML or scripts and cannot infer which app owns a hardcoded `/api/` URL. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
+Configure each app's public base URL when possible. For a non-root service with `stripPrefix: true`, you can enable either or both compatibility options. Set `rewrite: true` to prefix root-relative assets, links, forms and API references in HTML and CSS. Bonda skips compressed, partial and oversized responses (2 MiB input, 4 MiB output) and leaves JavaScript unchanged. If scripts call `/api/` directly, set `rootPaths: [/api/]` on the service that owns it and forward `/api/` through your ingress. Each alias must start and end with `/` and cannot overlap another alias or app path on the same host, except the `/` catchall. Bonda authorizes the original public path and forwards the alias path and query unchanged. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
 
 Bonda can check an existing business cookie directly. For header-based credentials, create a short-lived gateway session first. Sessions use process memory by default.
 
@@ -131,6 +131,8 @@ go build -o bin/bonda ./cmd/bonda
 ```
 
 Run `go test -v ./internal/gateway` to exercise a real Caddy listener with local test servers for authorization and upstream apps.
+
+For a browser smoke test, build `bin/bonda` and run `node tests/datasette.mjs` from the repository root. The test uses a temporary SQLite database, a local authorization server and Chromium. It checks navigation under `/apps/data/`, assets, deep reloads, a form, the JSON API and denial after logout. Use Node.js 24 or later with `playwright-core` (tested with 1.66.1), set `CHROMIUM` to your Chromium executable and put Datasette 0.65.7 on `PATH`. With upstream login and audit support also installed, add `--integrated` to check native login, logout and request IDs.
 
 ## Documentation
 
