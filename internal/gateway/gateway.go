@@ -152,7 +152,7 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			response.WriteHeader(http.StatusNotFound)
 			return nil
 		}
-		user, status := gateway.access(request, id)
+		grant, status := gateway.access(request, id)
 		if status != http.StatusNoContent {
 			response.Header().Set("Cache-Control", "no-store")
 			response.WriteHeader(status)
@@ -175,7 +175,7 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			toolRequest.Header.Set("X-Forwarded-Prefix", prefix)
 		}
 		if svc.Mode == "auth_proxy" {
-			toolRequest.Header.Set(svc.IdentityHeader, user)
+			toolRequest.Header.Set(svc.IdentityHeader, grant.subject.user)
 		}
 		if err := gateway.proxies[id].ServeHTTP(response, toolRequest, next); err != nil {
 			response.WriteHeader(http.StatusBadGateway)
