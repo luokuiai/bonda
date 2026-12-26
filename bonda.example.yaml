@@ -1,0 +1,24 @@
+auth:
+  url: https://auth.example.com/check
+  method: GET
+  timeout: 3s
+  credential: {type: header, name: X-Auth-Token}
+  contextHeaders: []
+  tenantRequired: false
+session:
+  driver: memory
+  ttl: 30m
+  allowedOrigins: [https://admin.example.com]
+services:
+  reports:
+    host: admin.example.com
+    path: /apps/reports/
+    stripPrefix: true
+    upstream: http://reports:8080
+    mode: auth_proxy
+    identityHeader: X-Remote-User
+  files:
+    host: admin.example.com
+    path: /apps/files/
+    upstream: http://files:8080
+    mode: gateway_only
