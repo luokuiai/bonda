@@ -58,17 +58,17 @@ Embedded Caddy stores runtime data in `/data`. For a read-only root filesystem, 
 
 ## CI and Docker Hub
 
-GitHub-hosted Ubuntu runners check formatting, verify Go modules, run `go vet` and race-enabled tests, and build Bonda. Docker builds run after these checks pass and target `linux/amd64` and `linux/arm64`.
+Go CI runs only on pull requests. It checks formatting, verifies Go modules, runs `go vet` and race-enabled tests, and builds Bonda. The Docker workflow independently builds `linux/amd64` and `linux/arm64` images. Both workflows use GitHub-hosted Ubuntu runners.
 
-| Event | Checks | Docker Hub tags published |
+| Event | Workflows | Docker Hub tags published |
 | --- | --- | --- |
-| PR targeting `main` | Go | None |
-| PR targeting `develop` or `hotfix-*` | Go and Docker | None |
-| Push to `develop` | Go and Docker | `dev` |
-| Push to `hotfix-*` | Go and Docker | `hotfix` |
-| Push a stable tag such as `v1.2.3` | Go and Docker | `1.2.3`, `1.2`, `latest` |
-| Other `v*` tags, including prereleases | Go and Docker | None |
-| Manual Docker workflow run | Go and Docker | None |
+| PR targeting `main` | CI | None |
+| PR targeting `develop` or `hotfix-*` | CI and Docker in parallel | None |
+| Push to `develop` | Docker | `dev` |
+| Push to `hotfix-*` | Docker | `hotfix` |
+| Push a stable tag such as `v1.2.3` | Docker | `1.2.3`, `1.2`, `latest` |
+| Other `v*` tags, including prereleases | Docker | None |
+| Manual Docker workflow run | Docker | None |
 | Push to `main`, feature or release branches, other tags, or ref deletions | None | None |
 
 The default repository is `docker.io/luokuiai/bonda`. Set the Actions variable `DOCKERHUB_NAMESPACE` to override the GitHub owner as the Docker Hub namespace. Configure the Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with an account and access token that can push to that repository.
