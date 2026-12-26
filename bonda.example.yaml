@@ -1,3 +1,5 @@
+audit:
+  enabled: false
 auth:
   url: https://auth.example.com/check
   method: GET

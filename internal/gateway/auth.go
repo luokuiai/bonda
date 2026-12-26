@@ -64,11 +64,15 @@ func (gateway *handler) authorize(ctx context.Context, id, method, path string, 
 		return identity{}, http.StatusBadGateway
 	}
 	check.Header = credentials.Clone()
+	if requestID := auditRequestID(ctx); requestID != "" {
+		check.Header.Set("X-Request-ID", requestID)
+	}
 	check.Header.Set("X-Bonda-Service", id)
 	check.Header.Set("X-Bonda-Action", "access")
 	check.Header.Set("X-Forwarded-Method", method)
 	check.Header.Set("X-Forwarded-Uri", path)
 	check.Header.Set("Cache-Control", "no-store")
+	defer auditAuth(ctx)()
 	response, err := gateway.client.Do(check)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {

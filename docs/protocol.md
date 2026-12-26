@@ -95,6 +95,12 @@ if (created.status === 204) frame.src = "/apps/reports/";
 
 退出时调用 `await fetch(sessionURL, { method: "DELETE", credentials: "include" })` 并检查返回状态。
 
+## 访问审计与请求 ID
+
+启用 `audit.enabled` 后，Bonda 为每个请求生成独立的 `X-Request-ID`，忽略客户端提供的同名值。网关在响应中返回该 ID，调用业务授权接口时也发送相同的 ID。授权后端可用它关联日志，不应将其作为凭据或授权依据。审计默认关闭，授权接口应允许该头缺失。
+
+联调时，用响应中的 `X-Request-ID` 查找网关标准错误中 `event` 为 `access`、`request_id` 与之相同的 JSON 行。查看 `method`、`service`、`decision`、`status`、`auth_ms` 和 `duration_ms`。未匹配服务时省略 `service`，未调用授权接口时 `auth_ms` 为零。只有通过授权及会话检查后才会记录 `user` 和可用的 `tenant`。
+
 ## 业务授权请求
 
 每次访问受保护资源都重新校验，包括 API、资源下载和静态文件。授权方法独立于实际代理方法。按匹配的路由生成服务 ID，清除并重建相关请求头。示例中，用户正访问报表应用的查询接口。

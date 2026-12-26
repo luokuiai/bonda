@@ -5,6 +5,7 @@ info:
   description: |
     Header 模式下前端调用 Bonda 的会话接口。Bonda 对每次访问调用业务系统的授权接口。
     /check、X-Auth-Token 和 SESSION 均为示例。实际部署以 auth.url 和 auth.credential 为准。
+    访问审计默认关闭。启用 audit.enabled 后，Bonda 在网关响应和业务授权请求中使用同一个网关生成的 X-Request-ID，对应审计事件的 request_id。
 servers:
   - url: https://admin.example.com
     description: Bonda 对外服务所在的主机
@@ -90,6 +91,11 @@ paths:
       - url: https://auth.example.com
         description: 业务后端示例。实际请求完整使用 auth.url，不拼接 /check。
     parameters:
+      - name: X-Request-ID
+        in: header
+        required: false
+        description: 启用访问审计时由 Bonda 生成，供业务后端关联日志。
+        schema: {type: string, minLength: 1}
       - name: X-Bonda-Service
         in: header
         required: true

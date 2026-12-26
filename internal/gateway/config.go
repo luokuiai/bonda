@@ -16,7 +16,8 @@ import (
 )
 
 type config struct {
-	Auth struct {
+	Audit struct{ Enabled bool }
+	Auth  struct {
 		URL        string
 		Method     string
 		Timeout    time.Duration
@@ -130,9 +131,12 @@ func (cfg *config) validate() error {
 	}
 	credential := auth.Credential
 	names := make(map[string]bool)
+	if cfg.Audit.Enabled {
+		names["X-Request-Id"] = true
+	}
 	switch credential.Type {
 	case "header":
-		if !customHeader(credential.Name) && !strings.EqualFold(credential.Name, "Authorization") {
+		if names[http.CanonicalHeaderKey(credential.Name)] || !customHeader(credential.Name) && !strings.EqualFold(credential.Name, "Authorization") {
 			return errors.New("invalid credential header")
 		}
 		names[http.CanonicalHeaderKey(credential.Name)] = true

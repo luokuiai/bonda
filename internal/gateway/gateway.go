@@ -130,10 +130,15 @@ func (transport *toolTransport) RoundTrip(request *http.Request) (*http.Response
 		}
 	}
 	response.Header.Set("Cache-Control", "no-store")
+	if transport.cfg.Audit.Enabled {
+		response.Header.Del("X-Request-ID")
+	}
 	return response, nil
 }
 
 func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Request, next caddyhttp.Handler) error {
+	response, request, finish := beginAudit(response, request, gateway.cfg.Audit.Enabled)
+	defer finish()
 	path := request.URL.Path
 	host := request.Host
 	if name, _, err := net.SplitHostPort(host); err == nil {
@@ -157,12 +162,14 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			response.WriteHeader(http.StatusNotFound)
 			return nil
 		}
+		auditService(request.Context(), id)
 		grant, status := gateway.access(request, id)
 		if status != http.StatusNoContent {
 			response.Header().Set("Cache-Control", "no-store")
 			response.WriteHeader(status)
 			return nil
 		}
+		auditAllow(request.Context(), grant.subject)
 		toolRequest := request.Clone(request.Context())
 		toolRequest.Header = make(http.Header)
 		toolRequest.Trailer = nil

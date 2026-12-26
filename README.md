@@ -76,6 +76,8 @@ To run the Redis tests locally, start an isolated Redis server and run `BONDA_TE
 
 Embedded Caddy stores runtime data in `/data`. For a read-only root filesystem, add `--read-only --tmpfs /data:uid=65532,gid=65532,mode=0700` to `docker run`.
 
+Access auditing is off by default. Set `audit.enabled` to `true` to write one JSON event to stderr when each gateway request ends. Match the response’s `X-Request-ID` to the authorization request header and the event’s `request_id`. Events include the gateway decision, HTTP status, timing, and any matched service and verified identity. They exclude paths, query strings, credentials, raw headers, and bodies.
+
 ## CI and Docker Hub
 
 Go CI runs only on pull requests. It checks formatting, verifies Go modules, runs `go vet` and race-enabled tests, and builds Bonda. The Docker workflow independently builds `linux/amd64` and `linux/arm64` images. Both workflows use GitHub-hosted Ubuntu runners.
