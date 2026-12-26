@@ -39,7 +39,7 @@ Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that 
 
 Configure each app's public base URL so assets and API calls stay under its prefix. Bonda does not rewrite HTML or scripts and cannot infer which app owns a hardcoded `/api/` URL. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
 
-The gateway supports ordinary HTTP requests with an existing application cookie or a short-lived, in-memory session on a single instance. Upstream login cookies, Redis, WebSocket, and server-sent events are currently unsupported.
+Bonda can check an existing business cookie directly. For header-based credentials, create a short-lived gateway session first. Sessions use process memory by default.
 
 ## Run with Docker
 
@@ -55,6 +55,8 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 To use a published image, replace `bonda:local` in `docker run` with a published tag such as `docker.io/luokuiai/bonda:dev`. Without `-config`, the container serves only `/healthz`.
 
 Embedded Caddy stores runtime data in `/data`. For a read-only root filesystem, add `--read-only --tmpfs /data:uid=65532,gid=65532,mode=0700` to `docker run`.
+
+Access auditing is off by default. Set `audit.enabled` to `true` to write one JSON event to stderr when each gateway request ends. Match the response’s `X-Request-ID` to the authorization request header and the event’s `request_id`. Events include the gateway decision, HTTP status, timing, and any matched service and verified identity. They exclude paths, query strings, credentials, raw headers, and bodies.
 
 ## CI and Docker Hub
 

@@ -86,6 +86,7 @@ func (gateway *handler) control(response http.ResponseWriter, request *http.Requ
 		response.WriteHeader(http.StatusNotFound)
 		return
 	}
+	auditService(request.Context(), id)
 	origin := single(request.Header, "Origin")
 	headers.Add("Vary", "Origin")
 	if !slices.Contains(cfg.Session.AllowedOrigins, origin) {
@@ -121,6 +122,7 @@ func (gateway *handler) control(response http.ResponseWriter, request *http.Requ
 		gateway.store.remove(gateway.store.lookup(request, id))
 		cookie.Value = gateway.store.create(id, credentials, subject)
 		cookie.MaxAge = int(cfg.Session.TTL.Seconds())
+		auditAllow(request.Context(), subject)
 		http.SetCookie(response, cookie)
 	case http.MethodDelete:
 		gateway.store.remove(gateway.store.lookup(request, id))
