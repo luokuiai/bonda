@@ -1,6 +1,6 @@
 # Bonda 应用集成网关设计 · V1
 
-Bonda 让多个 Web 应用共用业务系统的登录、授权接口和对外域名。业务后端可以允许用户查看报表，同时拒绝该用户打开文件应用的页面、调用接口或下载文件。
+Bonda 让业务系统通过同源 iframe 嵌入多个 Web 应用，共用现有登录、授权接口和对外入口。业务后端可以允许用户查看报表，同时拒绝该用户打开文件应用的页面、调用接口或下载文件。
 
 本文描述 V1 的目标行为。已交付功能、启用条件和本地运行方式见 [README](../README.md)。
 
@@ -66,23 +66,17 @@ sequenceDiagram
     end
 ```
 
-如果浏览器已向网关发送有效的业务 Cookie，可省去建会话步骤。服务端只读取配置指定的 Cookie。会话和授权的完整报文见 [HTTP 通信协议](protocol.md) 与 [OpenAPI 定义](openapi.yaml)。
+浏览器已有业务 Cookie 时，可使用[单应用示例](../bonda.example.yaml)直接嵌入。网关逐请求检查业务凭据，不创建内存会话存储，不读取 Redis 密钥，也不连接或订阅 Redis。仍须配置 `session.allowedOrigins` 以校验写请求和 WebSocket 握手。会话和授权的完整报文见 [HTTP 通信协议](protocol.md) 与 [OpenAPI 定义](openapi.yaml)。
 
 ## 配置与路由
 
-使用 `-config bonda.yaml` 加载配置。业务接口完整地址由部署方提供，网关不会追加版本或路径。每个路由的键就是业务授权接口收到的服务 ID。
+使用 `-config bonda.yaml` 加载配置。业务接口完整地址由部署方提供，网关不会追加版本或路径。每个路由的键就是业务授权接口收到的服务 ID。以下[双应用示例](../bonda.header.example.yaml)使用 Header 凭据。
 
 ```yaml
 auth:
   url: https://auth.example.com/check
-  method: GET
-  timeout: 3s
   credential: {type: header, name: X-Auth-Token}
-  contextHeaders: []
-  tenantRequired: false
 session:
-  driver: memory
-  ttl: 30m
   allowedOrigins: [https://admin.example.com]
 services:
   reports:
@@ -99,9 +93,13 @@ services:
     mode: gateway_only
 ```
 
-### 多个应用共用域名
+### 同源嵌入与共用入口
 
-`host` 是浏览器访问的公共主机。`upstream` 只需网关可达，可以使用内部服务名或 IP 和端口。示例只需一个对外域名 `admin.example.com`。现有入口将 `/_bonda/`、`/apps/reports/` 和 `/apps/files/` 转发给 Bonda，其余路径继续由业务系统处理。
+业务页面使用 `<iframe src="/apps/reports/" title="报表"></iframe>`，复用页面的协议、主机和端口。无论浏览器访问 `https://admin.example.com` 还是 `https://192.168.1.20:8443`，都无需给 Bonda 或应用另开对外域名和端口。
+
+Compose 中的 Traefik 或 Kubernetes 的 Ingress 控制器在业务入口按路径分流。将 `/_bonda/`、`/apps/reports/` 和 `/apps/files/` 转发给 Bonda，保留原始 `Host`、`Origin` 和路径，其余路径继续由业务系统处理。`upstream` 只需网关可达，可以使用内部服务名或 IP 和端口。
+
+无域名时，由现有 HTTPS 入口提供浏览器信任且包含该 IP 的证书。Header 会话和上游登录使用 `Secure` Cookie，普通内网 IP 上的明文 HTTP 无法承载这些 Cookie。
 
 同一主机按完整路径段选择最长前缀。`/apps/reports2/` 不匹配 `/apps/reports/`。重复路由、保留路径、无效上游地址或未知模式会阻止配置启用。
 

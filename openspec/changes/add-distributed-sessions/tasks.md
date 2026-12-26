@@ -11,6 +11,7 @@
 - [x] 2.1 接入配置和网关生命周期，在授权路径检查存储错误、会话标识和身份。
 - [x] 2.2 更新配置示例、部署文档，核对 `docs/protocol.md` 和 `docs/openapi.yaml` 中的控制接口及故障响应。
 - [x] 2.3 执行 `go test ./...` 和双网关 HTTP 联调，覆盖跨实例访问、授权失败、会话轮换、撤销与存储中断，执行 `openspec validate add-distributed-sessions --strict`。
+- [x] 2.4 分离业务 Cookie 和 Header 配置示例，验证 Cookie 模式跳过内存和 Redis 存储，Header 模式仍拒绝缺失的 Redis 配置。使用独立 Redis 7.4 运行全量竞态测试，并通过 Chromium 同源嵌入测试。
 
 ## 3. 流代理集成（单独联调）
 

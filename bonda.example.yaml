@@ -1,47 +1,12 @@
-audit:
-  enabled: false
 auth:
   url: https://auth.example.com/check
-  method: GET
-  timeout: 3s
-  credential: {type: header, name: X-Auth-Token}
-  contextHeaders: []
-  tenantRequired: false
+  credential: {type: cookie, name: SESSION}
 session:
-  driver: memory
-  # To share sessions, change driver to redis and uncomment the settings below.
-  # redis:
-  #   addr: redis.example.com:6379
-  #   namespace: admin-prod
-  #   keyEnv: BONDA_SESSION_KEY  # Base64-encoded 32-byte key shared by all replicas
-  #   username: bonda
-  #   passwordEnv: BONDA_REDIS_AUTH
-  #   tls: true  # Required outside loopback
-  ttl: 30m
   allowedOrigins: [https://admin.example.com]
 services:
   reports:
     host: admin.example.com
     path: /apps/reports/
-    stripPrefix: true
-    rewrite: false
-    rootPaths: []
     upstream: http://reports:8080
     mode: auth_proxy
     identityHeader: X-Remote-User
-    streams:
-      webSocket: false
-      sse: false
-      recheck: 60s
-  files:
-    host: admin.example.com
-    path: /apps/files/
-    upstream: http://files:8080
-    mode: gateway_only
-#   wiki:
-#     host: admin.example.com
-#     path: /apps/wiki/
-#     upstream: http://wiki:8080
-#     mode: passthrough
-#     upstreamCookies: [sid]
-# upstreamCookieKeyEnv: BONDA_UPSTREAM_COOKIE_KEY

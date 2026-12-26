@@ -76,6 +76,38 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+func TestCookieModeSkipsSessionStore(t *testing.T) {
+	ctx, err := caddy.ProvisionContext(&caddy.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf(testConfig, "https://auth.example.com", "http://reports:8080", "http://files:8080")
+	for _, driver := range []string{"memory", "redis"} {
+		t.Run(driver, func(t *testing.T) {
+			config := strings.Replace(base, "session:", "session:\n  driver: "+driver, 1)
+			if driver == "redis" {
+				if _, err := loadConfig(writeConfig(t, config)); err == nil {
+					t.Fatal("header mode accepted missing Redis settings")
+				}
+			}
+			config = strings.Replace(config, "header, name: X-Auth-Token", "cookie, name: SESSION", 1)
+			gateway := handler{File: writeConfig(t, config)}
+			if err := gateway.Provision(ctx); err != nil {
+				t.Fatal(err)
+			}
+			defer gateway.Cleanup()
+			if gateway.store != nil {
+				t.Fatal("cookie mode initialized a gateway session store")
+			}
+			response := httptest.NewRecorder()
+			gateway.control(response, httptest.NewRequest(http.MethodPost, sessionPath, nil), "admin.example.com")
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("cookie mode session endpoint returned %d", response.Code)
+			}
+		})
+	}
+}
+
 func TestRevokeDuringAuthorization(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -147,7 +179,7 @@ func testSharedHost(t *testing.T, strip bool) {
 	}))
 	defer auth.Close()
 
-	example, err := os.ReadFile("../../bonda.example.yaml")
+	example, err := os.ReadFile("../../bonda.header.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
