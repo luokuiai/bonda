@@ -14,6 +14,8 @@ services:
     host: admin.example.com
     path: /apps/reports/
     stripPrefix: true
+    rewrite: false
+    rootPaths: []
     upstream: http://reports:8080
     mode: auth_proxy
     identityHeader: X-Remote-User

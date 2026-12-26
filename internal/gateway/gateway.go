@@ -124,6 +124,13 @@ func (transport *toolTransport) RoundTrip(request *http.Request) (*http.Response
 			response.Header.Del(name)
 		}
 	}
+	svc := transport.cfg.Services[transport.id]
+	if svc.Rewrite && response.StatusCode != http.StatusSwitchingProtocols {
+		if err := rewriteResponse(response, svc.Path); err != nil {
+			response.Body.Close()
+			return nil, err
+		}
+	}
 	response.Header.Set("Cache-Control", "no-store")
 	return response, nil
 }
@@ -167,11 +174,16 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			}
 		}
 		svc := gateway.cfg.Services[id]
+		if svc.Rewrite {
+			toolRequest.Header.Set("Accept-Encoding", "identity")
+		}
 		if svc.StripPrefix && svc.Path != "/" {
 			prefix := strings.TrimSuffix(svc.Path, "/")
-			parts := strings.SplitN(toolRequest.URL.EscapedPath(), "/", strings.Count(svc.Path, "/")+1)
-			toolRequest.URL.Path = strings.TrimPrefix(toolRequest.URL.Path, prefix)
-			toolRequest.URL.RawPath = "/" + parts[len(parts)-1]
+			if strings.HasPrefix(path, svc.Path) {
+				parts := strings.SplitN(toolRequest.URL.EscapedPath(), "/", strings.Count(svc.Path, "/")+1)
+				toolRequest.URL.Path = strings.TrimPrefix(path, prefix)
+				toolRequest.URL.RawPath = "/" + parts[len(parts)-1]
+			}
 			toolRequest.Header.Set("X-Forwarded-Prefix", prefix)
 		}
 		if svc.Mode == "auth_proxy" {
