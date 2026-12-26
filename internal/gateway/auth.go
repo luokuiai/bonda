@@ -93,27 +93,37 @@ func (gateway *handler) authorize(ctx context.Context, id, method, path string, 
 	}
 }
 
-func (gateway *handler) access(request *http.Request, id string) (string, int) {
+type accessGrant struct {
+	subject     identity
+	bound       *session
+	credentials http.Header
+}
+
+func (gateway *handler) access(request *http.Request, id string) (accessGrant, int) {
 	if request.Method == "CONNECT" || request.Header.Get("Upgrade") != "" {
-		return "", http.StatusNotImplemented
+		return accessGrant{}, http.StatusNotImplemented
 	}
 	if request.Method != "GET" && request.Method != "HEAD" &&
 		!slices.Contains(gateway.cfg.Session.AllowedOrigins, single(request.Header, "Origin")) {
-		return "", http.StatusForbidden
+		return accessGrant{}, http.StatusForbidden
 	}
 	var credentials http.Header
 	var bound *session
 	if gateway.cfg.Auth.Credential.Type == "header" {
-		bound = gateway.store.lookup(request, id)
+		var err error
+		bound, err = gateway.store.lookupSession(request, id)
+		if err != nil {
+			return accessGrant{}, http.StatusServiceUnavailable
+		}
 		if bound == nil {
-			return "", http.StatusUnauthorized
+			return accessGrant{}, http.StatusUnauthorized
 		}
 		credentials = bound.credentials
 	} else {
 		var status int
 		credentials, status = gateway.cfg.credentials(request)
 		if status != http.StatusNoContent {
-			return "", status
+			return accessGrant{}, status
 		}
 	}
 	subject, status := gateway.authorize(request.Context(), id, request.Method, request.URL.EscapedPath(), credentials)
@@ -122,10 +132,18 @@ func (gateway *handler) access(request *http.Request, id string) (string, int) {
 			status = http.StatusForbidden
 		}
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
-			gateway.store.remove(bound)
-		} else if gateway.store.lookup(request, id) != bound {
-			return "", http.StatusUnauthorized
+			if err := gateway.store.revoke(bound); err != nil {
+				return accessGrant{}, http.StatusServiceUnavailable
+			}
+		} else if status == http.StatusNoContent {
+			current, err := gateway.store.lookupSession(request, id)
+			if err != nil {
+				return accessGrant{}, http.StatusServiceUnavailable
+			}
+			if current == nil || current.key != bound.key || current.subject != bound.subject {
+				return accessGrant{}, http.StatusUnauthorized
+			}
 		}
 	}
-	return subject.user, status
+	return accessGrant{subject, bound, credentials}, status
 }

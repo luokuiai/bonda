@@ -64,7 +64,14 @@ func (gateway *handler) Provision(ctx caddy.Context) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	gateway.store = newSessions(cfg.Session.TTL)
+	if cfg.Session.Driver == "redis" {
+		gateway.store, err = newRedisSessions(cfg.Session.Redis, cfg.Session.TTL)
+		if err != nil {
+			return err
+		}
+	} else {
+		gateway.store = newSessions(cfg.Session.TTL)
+	}
 	gateway.proxies = make(map[string]*reverseproxy.Handler)
 	for id, svc := range cfg.Services {
 		target, err := url.Parse(svc.Upstream)
@@ -152,7 +159,7 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			response.WriteHeader(http.StatusNotFound)
 			return nil
 		}
-		user, status := gateway.access(request, id)
+		grant, status := gateway.access(request, id)
 		if status != http.StatusNoContent {
 			response.Header().Set("Cache-Control", "no-store")
 			response.WriteHeader(status)
@@ -175,7 +182,7 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 			toolRequest.Header.Set("X-Forwarded-Prefix", prefix)
 		}
 		if svc.Mode == "auth_proxy" {
-			toolRequest.Header.Set(svc.IdentityHeader, user)
+			toolRequest.Header.Set(svc.IdentityHeader, grant.subject.user)
 		}
 		if err := gateway.proxies[id].ServeHTTP(response, toolRequest, next); err != nil {
 			response.WriteHeader(http.StatusBadGateway)

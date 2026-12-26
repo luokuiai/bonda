@@ -57,12 +57,12 @@ paths:
               example: '__Host-bonda-reports=<opaque-id>; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=1800'
             Cache-Control:
               schema: {type: string, enum: [no-store]}
-        '400': {description: 凭据或上下文存在歧义}
+        '400': {description: 凭据或上下文存在歧义，或本服务的会话 Cookie 重复}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/UnknownService'}
         '502': {description: 授权接口响应不符合契约}
-        '503': {description: 授权服务不可用}
+        '503': {description: 授权服务不可用，或 Redis 会话读取、校验、写入或撤销失败，未签发新 Cookie}
         '504': {description: 授权超时}
     delete:
       operationId: revokeSession
@@ -81,8 +81,10 @@ paths:
               required: true
               schema: {type: string}
               example: '__Host-bonda-reports=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0'
+        '400': {description: 本服务的会话 Cookie 重复}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/UnknownService'}
+        '503': {description: Redis 会话读取、校验或撤销失败，未清除 Cookie，恢复后可重试}
   /check:
     servers:
       - url: https://auth.example.com

@@ -7,6 +7,14 @@ auth:
   tenantRequired: false
 session:
   driver: memory
+  # To share sessions, change driver to redis and uncomment the settings below.
+  # redis:
+  #   addr: redis.example.com:6379
+  #   namespace: admin-prod
+  #   keyEnv: BONDA_SESSION_KEY  # Base64-encoded 32-byte key shared by all replicas
+  #   username: bonda
+  #   passwordEnv: BONDA_REDIS_AUTH
+  #   tls: true  # Required outside loopback
   ttl: 30m
   allowedOrigins: [https://admin.example.com]
 services:
