@@ -28,11 +28,13 @@ type sessions struct {
 	mu       sync.Mutex
 	ttl      time.Duration
 	entries  map[string]*session
+	redis    *redisSessions
 	watchers map[string]map[*sessionWatch]struct{}
 }
 
 type sessionWatch struct {
 	closeStream func()
+	timer       *time.Timer
 }
 
 func newSessions(ttl time.Duration) *sessions {
@@ -60,6 +62,9 @@ func (store *sessions) lookupSession(request *http.Request, id string) (*session
 }
 
 func (store *sessions) load(ctx context.Context, key string) (*session, error) {
+	if store.redis != nil {
+		return store.redis.load(ctx, key)
+	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	entry := store.entries[key]
@@ -79,20 +84,26 @@ func (store *sessions) rotate(ctx context.Context, previous *session, id string,
 		key: rand.Text(), service: id, credentials: credentials,
 		subject: subject, expires: time.Now().Add(store.ttl),
 	}
-	store.mu.Lock()
-	if store.entries == nil || previous != nil && store.entries[previous.key] != previous {
+	if store.redis != nil {
+		if err := store.redis.save(ctx, entry, previous); err != nil {
+			return "", err
+		}
+	} else {
+		store.mu.Lock()
+		if store.entries == nil || previous != nil && store.entries[previous.key] != previous {
+			store.mu.Unlock()
+			return "", errSessionStore
+		}
+		if previous != nil {
+			previous.timer.Stop()
+			delete(store.entries, previous.key)
+		}
+		store.entries[entry.key] = entry
+		entry.timer = time.AfterFunc(time.Until(entry.expires), func() { store.remove(entry) })
 		store.mu.Unlock()
-		return "", errSessionStore
 	}
 	if previous != nil {
-		previous.timer.Stop()
-		delete(store.entries, previous.key)
-	}
-	store.entries[entry.key] = entry
-	entry.timer = time.AfterFunc(time.Until(entry.expires), func() { store.remove(entry) })
-	store.mu.Unlock()
-	if previous != nil {
-		store.notify(previous.key)
+		store.notify(sessionDigest(previous.key))
 	}
 	return entry.key, nil
 }
@@ -105,17 +116,22 @@ func (store *sessions) revoke(entry *session) error {
 	if entry == nil {
 		return nil
 	}
-	digest := entry.key
-	store.mu.Lock()
-	entry.timer.Stop()
-	delete(store.entries, entry.key)
-	store.mu.Unlock()
+	digest := sessionDigest(entry.key)
+	var err error
+	if store.redis != nil {
+		err = store.redis.revoke(digest)
+	} else {
+		store.mu.Lock()
+		entry.timer.Stop()
+		delete(store.entries, entry.key)
+		store.mu.Unlock()
+	}
 	store.notify(digest)
-	return nil
+	return err
 }
 
 func (store *sessions) watch(key string, closeStream func()) func() {
-	digest := key
+	digest := sessionDigest(key)
 	watcher := &sessionWatch{closeStream: closeStream}
 	store.mu.Lock()
 	if store.watchers == nil {
@@ -132,10 +148,19 @@ func (store *sessions) watch(key string, closeStream func()) func() {
 	entry, err := store.load(context.Background(), key)
 	if err != nil || entry == nil {
 		store.notify(digest)
+	} else if store.redis != nil {
+		store.mu.Lock()
+		if _, active := store.watchers[digest][watcher]; active {
+			watcher.timer = time.AfterFunc(time.Until(entry.expires), func() { store.notify(digest) })
+		}
+		store.mu.Unlock()
 	}
 	return func() {
 		store.mu.Lock()
 		defer store.mu.Unlock()
+		if watcher.timer != nil {
+			watcher.timer.Stop()
+		}
 		delete(store.watchers[digest], watcher)
 		if len(store.watchers[digest]) == 0 {
 			delete(store.watchers, digest)
@@ -153,6 +178,9 @@ func (store *sessions) notify(digest string) {
 
 func closeStreams(watchers map[*sessionWatch]struct{}) {
 	for watcher := range watchers {
+		if watcher.timer != nil {
+			watcher.timer.Stop()
+		}
 		watcher.closeStream()
 	}
 }
@@ -170,6 +198,9 @@ func (store *sessions) clear() {
 	watchers := store.watchers
 	store.watchers = nil
 	store.mu.Unlock()
+	if store.redis != nil {
+		store.redis.close()
+	}
 	for _, group := range watchers {
 		closeStreams(group)
 	}

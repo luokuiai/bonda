@@ -64,7 +64,14 @@ func (gateway *handler) Provision(ctx caddy.Context) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	gateway.store = newSessions(cfg.Session.TTL)
+	if cfg.Session.Driver == "redis" {
+		gateway.store, err = newRedisSessions(cfg.Session.Redis, cfg.Session.TTL)
+		if err != nil {
+			return err
+		}
+	} else {
+		gateway.store = newSessions(cfg.Session.TTL)
+	}
 	gateway.proxies = make(map[string]*reverseproxy.Handler)
 	for id, svc := range cfg.Services {
 		target, err := url.Parse(svc.Upstream)

@@ -39,7 +39,7 @@ Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that 
 
 Configure each app's public base URL so assets and API calls stay under its prefix. Bonda does not rewrite HTML or scripts and cannot infer which app owns a hardcoded `/api/` URL. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
 
-The gateway supports ordinary HTTP requests with an existing application cookie or a short-lived, in-memory session on a single instance. Upstream login cookies, Redis, WebSocket, and server-sent events are currently unsupported.
+Bonda can check an existing business cookie directly. For header-based credentials, create a short-lived gateway session first. Sessions use process memory by default.
 
 ## Run with Docker
 
@@ -53,6 +53,26 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 ```
 
 To use a published image, replace `bonda:local` in `docker run` with a published tag such as `docker.io/luokuiai/bonda:dev`. Without `-config`, the container serves only `/healthz`.
+
+## Shared sessions
+
+For header-based authentication across multiple gateway instances, set `session.driver` to `redis` and add a `redis` block under `session`. Keep the existing `ttl` and `allowedOrigins`. For example, use the following settings for a remote Redis server with authentication.
+
+```yaml
+session:
+  driver: redis
+  redis:
+    addr: redis.example.com:6379
+    namespace: admin-prod
+    keyEnv: BONDA_SESSION_KEY
+    username: bonda
+    passwordEnv: BONDA_REDIS_AUTH
+    tls: true
+```
+
+Use a unique namespace per cluster. Give every replica the same Redis endpoint, namespace, and encryption key. Generate the key once with `openssl rand -base64 32` and supply it through `BONDA_SESSION_KEY`. Use a separate secret in `BONDA_REDIS_AUTH` for Redis authentication. TLS is required outside loopback. Sessions survive gateway restarts until they expire or are revoked. Requests that depend on an unavailable store return `503`.
+
+To run the Redis tests locally, start an isolated Redis server and run `BONDA_TEST_REDIS_ADDR=127.0.0.1:6379 go test -race ./...`. The tests skip Redis connections when the variable is unset. Pull request CI runs these tests against an isolated Redis service.
 
 Embedded Caddy stores runtime data in `/data`. For a read-only root filesystem, add `--read-only --tmpfs /data:uid=65532,gid=65532,mode=0700` to `docker run`.
 

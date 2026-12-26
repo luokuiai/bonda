@@ -31,6 +31,7 @@ type config struct {
 		Driver         string
 		TTL            time.Duration
 		AllowedOrigins []string `yaml:"allowedOrigins"`
+		Redis          redisConfig
 	}
 	Services map[string]service
 }
@@ -109,8 +110,17 @@ func (cfg *config) validate() error {
 	if !endpoint(auth.URL, false) || (auth.Method != "GET" && auth.Method != "POST") || auth.Timeout <= 0 {
 		return errors.New("invalid auth URL, method or timeout")
 	}
-	if cfg.Session.Driver != "memory" || cfg.Session.TTL < time.Second || len(cfg.Session.AllowedOrigins) == 0 {
-		return errors.New("expected memory sessions, positive TTL and allowedOrigins")
+	if cfg.Session.TTL < time.Second || len(cfg.Session.AllowedOrigins) == 0 {
+		return errors.New("expected positive session TTL and allowedOrigins")
+	}
+	switch cfg.Session.Driver {
+	case "redis":
+		if err := cfg.Session.Redis.validate(); err != nil {
+			return err
+		}
+	case "memory":
+	default:
+		return errors.New("unsupported session driver")
 	}
 	for _, origin := range cfg.Session.AllowedOrigins {
 		if !endpoint(origin, true) {
