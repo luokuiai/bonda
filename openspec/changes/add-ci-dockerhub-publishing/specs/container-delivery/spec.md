@@ -7,16 +7,16 @@
 #### Scenario: 检查合并请求
 
 - **WHEN** PR 目标为 `main`、`develop` 或 `hotfix-*`
-- **THEN** 运行 Go 检查，只有后两类目标还需构建双架构镜像
+- **THEN** 运行 Go 检查，后两类目标同时独立构建双架构镜像
 
-#### Scenario: 推送提交未通过检查
+#### Scenario: 推送或手动运行直接构建镜像
 
-- **WHEN** 可发布的推送所对应的提交未通过任一 Go 检查
-- **THEN** 不登录 Docker Hub，不发布镜像
+- **WHEN** 合并到 `develop`、推送到 `hotfix-*`、推送 `v*` 标签或手动触发镜像工作流
+- **THEN** 直接执行镜像任务，不触发或等待 Go CI
 
 ### Requirement: 发布边界
 
-系统 SHALL 仅在指定分支或正式标签的非删除推送通过检查后登录 Docker Hub，并发布 `linux/amd64` 和 `linux/arm64` 镜像。
+系统 SHALL 仅在指定分支或正式标签的非删除推送时登录 Docker Hub，并发布 `linux/amd64` 和 `linux/arm64` 镜像。
 
 #### Scenario: 发布集成镜像
 
