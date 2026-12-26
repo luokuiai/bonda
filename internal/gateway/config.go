@@ -36,6 +36,7 @@ type config struct {
 }
 
 type service struct {
+	Streams        streamConfig
 	Host           string
 	Path           string
 	StripPrefix    bool `yaml:"stripPrefix"`
@@ -141,6 +142,11 @@ func (cfg *config) validate() error {
 	}
 	if len(cfg.Services) == 0 {
 		return errors.New("at least one service is required")
+	}
+	for id, svc := range cfg.Services {
+		if err := svc.Streams.validate(); err != nil {
+			return fmt.Errorf("invalid stream settings for %q: %w", id, err)
+		}
 	}
 	routes := make(map[string]bool)
 	for id, svc := range cfg.Services {

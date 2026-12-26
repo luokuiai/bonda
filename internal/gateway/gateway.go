@@ -113,9 +113,7 @@ func (transport *toolTransport) RoundTrip(request *http.Request) (*http.Response
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode == http.StatusSwitchingProtocols ||
-		strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") ||
-		!transport.mapLocation(request.URL, response.Header) {
+	if !transport.mapLocation(request.URL, response.Header) || guardStreamResponse(response) != nil {
 		response.Body.Close()
 		return nil, errors.New("unsupported tool response")
 	}
@@ -177,6 +175,9 @@ func (gateway *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		if svc.Mode == "auth_proxy" {
 			toolRequest.Header.Set(svc.IdentityHeader, grant.subject.user)
 		}
+		copyStreamHeaders(toolRequest.Header, request.Header)
+		toolRequest, cancel := gateway.guard(request, toolRequest, id, grant)
+		defer cancel()
 		if err := gateway.proxies[id].ServeHTTP(response, toolRequest, next); err != nil {
 			response.WriteHeader(http.StatusBadGateway)
 		}

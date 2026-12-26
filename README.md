@@ -39,7 +39,7 @@ Bonda preserves each prefix by default. Set `stripPrefix: true` for an app that 
 
 Configure each app's public base URL so assets and API calls stay under its prefix. Bonda does not rewrite HTML or scripts and cannot infer which app owns a hardcoded `/api/` URL. Only mutually trusted apps should share a browser origin. Paths do not isolate scripts or browser storage.
 
-The gateway supports ordinary HTTP requests with an existing application cookie or a short-lived, in-memory session on a single instance. Upstream login cookies, Redis, WebSocket, and server-sent events are currently unsupported.
+Bonda can check an existing business cookie directly. For header-based credentials, create a short-lived gateway session first. Sessions use process memory by default.
 
 ## Run with Docker
 
@@ -74,6 +74,10 @@ Go CI runs only on pull requests. It checks formatting, verifies Go modules, run
 The default repository is `docker.io/luokuiai/bonda`. Set the Actions variable `DOCKERHUB_NAMESPACE` to override the GitHub owner as the Docker Hub namespace. Configure the Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with an account and access token that can push to that repository.
 
 Restrict who can push to release branches and create `v*` tags. Each stable tag updates `latest`, including patches to older release lines. All hotfix branches share `hotfix`. Pin a digest for reproducible deployments.
+
+To enable WebSocket or server-sent events (SSE), set `webSocket: true` or `sse: true` under the service's `streams` key. Both default to `false`. WebSocket requires an HTTP/1.1 upgrade and an `Origin` listed in `session.allowedOrigins`. Bonda does not negotiate WebSocket subprotocols. For SSE, the upstream must respond with `Content-Type: text/event-stream`.
+
+Bonda authorizes each connection before forwarding the request and rechecks active streams every 60 seconds by default. Set `streams.recheck` to change the interval. A failed check or a change in user or tenant closes the stream. Revoking or replacing a gateway session closes its streams immediately, as does session expiry.
 
 ## Test and build
 
