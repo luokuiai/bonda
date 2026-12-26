@@ -164,7 +164,7 @@ func (gateway *handler) guard(request, tool *http.Request, id string, grant acce
 	var expiry time.Time
 	if bound := grant.bound; bound != nil {
 		snapshot.Header = make(http.Header)
-		snapshot.AddCookie(&http.Cookie{Name: cookiePrefix + id, Value: bound.key})
+		snapshot.AddCookie(&http.Cookie{Name: gateway.store.cookieName(id), Value: bound.key})
 		expiry = bound.expires
 		watch = func(cancel func()) func() {
 			return gateway.store.watch(bound.key, cancel)

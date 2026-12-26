@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -77,13 +78,65 @@ func TestNativeGateway(t *testing.T) {
 			t.Fatalf("accepted %v", change)
 		}
 	}
+	t.Run("HTTP LAN development", func(t *testing.T) {
+		const host = "192.168.1.100:5173"
+		const origin = "http://" + host
+		const login = "/_bonda/api/v1/services/dbx/session"
+		local := strings.NewReplacer("session:", "session:\n  secure: false",
+			"https://admin.example.com", origin, "host: admin.example.com", "host: 192.168.1.100").Replace(config)
+		base := startGateway(t, local)
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := http.Client{Jar: jar, Timeout: 5 * time.Second}
+		send := func(method, path, source string, want int) *http.Response {
+			t.Helper()
+			request, err := http.NewRequest(method, base+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Host = host
+			request.Header.Set("Origin", source)
+			request.Header.Set("X-Auth-Token", "token")
+			response, err := client.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response.Body.Close()
+			if response.StatusCode != want {
+				t.Fatalf("%s %s: got %d, want %d", method, path, response.StatusCode, want)
+			}
+			return response
+		}
+		send("POST", login, "http://192.168.1.100:5174", 403)
+		checkCookie := func(response *http.Response, name string) {
+			t.Helper()
+			cookies := response.Cookies()
+			if len(cookies) != 1 || cookies[0].Name != name || cookies[0].Secure || !cookies[0].HttpOnly ||
+				cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
+				t.Fatalf("unexpected HTTP cookie for %s", name)
+			}
+		}
+		checkCookie(send("POST", login, origin, 204), "bonda-dbx")
+		checkCookie(send("POST", "/login", origin, 200), "bonda-up.dbx.sid")
+		if send("GET", "/account", origin, 200).Header.Get("X-Test-Cookie") != "sid=native" {
+			t.Fatal("HTTP login was lost")
+		}
+		deleted := send("DELETE", login, origin, 204)
+		checkCookie(deleted, "bonda-dbx")
+		if deleted.Cookies()[0].MaxAge >= 0 {
+			t.Fatal("HTTP session cookie was not deleted")
+		}
+		send("GET", "/account", origin, 401)
+	})
 	base := startGateway(t, config)
 	session := nativeRequest(t, base, "POST", nativeSessionPath, 204).Cookies()[0]
 	nativeRequest(t, base, "GET", "/grafana/", 200, session)
 	const login = "/_bonda/api/v1/services/dbx/session"
 	second := nativeRequest(t, base, "POST", login, 204).Cookies()[0]
 	native := nativeRequest(t, base, "POST", "/login", 200, second)
-	if len(native.Cookies()) != 1 || native.Cookies()[0].Name != "__Host-bonda-up.dbx.sid" {
+	if len(native.Cookies()) != 1 || native.Cookies()[0].Name != "__Host-bonda-up.dbx.sid" || !native.Cookies()[0].Secure {
 		t.Fatal("invalid upstream cookie isolation")
 	}
 	wrapped := native.Cookies()[0]

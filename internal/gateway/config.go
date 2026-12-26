@@ -32,6 +32,7 @@ type config struct {
 	Session struct {
 		Driver         string
 		TTL            time.Duration
+		Secure         bool
 		AllowedOrigins []string `yaml:"allowedOrigins"`
 		Redis          redisConfig
 	}
@@ -106,6 +107,7 @@ func loadConfig(file string) (*config, error) {
 	cfg.Auth.Timeout = 3 * time.Second
 	cfg.Session.Driver = "memory"
 	cfg.Session.TTL = 30 * time.Minute
+	cfg.Session.Secure = true
 	decoder := yaml.NewDecoder(input)
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil {
@@ -153,7 +155,7 @@ func (cfg *config) validate() error {
 		}
 		names[http.CanonicalHeaderKey(credential.Name)] = true
 	case "cookie":
-		if (&http.Cookie{Name: credential.Name}).Valid() != nil || strings.HasPrefix(credential.Name, "__Host-bonda-") {
+		if (&http.Cookie{Name: credential.Name}).Valid() != nil || reservedCookie(credential.Name, cfg.Session.Secure) {
 			return errors.New("invalid credential cookie")
 		}
 	default:
@@ -204,7 +206,7 @@ func (cfg *config) validate() error {
 			if credential.Type == "cookie" {
 				cookie = credential.Name
 			}
-			if !validUpstreamCookies(svc.UpstreamCookies, cookie) {
+			if !validUpstreamCookies(svc.UpstreamCookies, cookie, cfg.Session.Secure) {
 				return fmt.Errorf("invalid upstream cookie allowlist for %q", id)
 			}
 			key, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(cfg.UpstreamCookieKeyEnv))

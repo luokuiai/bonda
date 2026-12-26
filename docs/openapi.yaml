@@ -72,7 +72,7 @@ paths:
       parameters:
         - name: __Host-bonda-reports
           in: cookie
-          description: reports 服务示例。实际名称为 __Host-bonda- 加服务 ID。
+          description: reports 服务示例。名称默认为 __Host-bonda- 加服务 ID。开发环境关闭 session.secure 后使用 bonda- 前缀并省略 Secure 属性。
           schema: {type: string}
       responses:
         '204':

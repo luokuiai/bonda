@@ -27,6 +27,20 @@ Header 模式下，浏览器可能同时携带两个服务的会话 Cookie。网
 
 `stripPrefix` 默认关闭。示例中报表应用开启该选项，授权通过后仅剥离一次 `/apps/reports`，向上游注入 `X-Forwarded-Prefix: /apps/reports`。根路由和保留模式不发送此头。客户端提供的同名头始终丢弃。仅启用剥离的非根服务可独立开启 `rewrite` 或配置非空的 `rootPaths`。`rewrite` 默认关闭，开启后为 HTML 和 CSS 中可识别的根相对地址补上服务前缀，脚本内容保持原样。`rootPaths` 默认为 `[]`。配置 `rootPaths: [/api/]` 后，浏览器访问 `/api/list?page=2` 时，网关以 `reports` 和原始外部路径 `/api/list` 授权，向上游原样转发路径、转义和查询串，仍发送 `X-Forwarded-Prefix: /apps/reports`。指向同一服务别名的 `Location` 保留该别名。别名必须是以 `/` 开头和结尾的合法非根路径，与同一主机上的其他别名和服务主路径不得重复或相互嵌套，主路径 `/` 兜底路由除外。
 
+### 局域网 HTTP 联调
+
+业务前端运行在 `http://192.168.1.100:5173` 时，将服务的 `host` 设为 `192.168.1.100`。用前端开发服务器把 `/apps/` 和 `/_bonda/` 转发到 Bonda，保留原始 `Host`、`Origin` 和完整路径。修改现有的 `session` 配置，重启 Bonda 后重新登录。
+
+```yaml
+session:
+  secure: false
+  allowedOrigins: ["http://192.168.1.100:5173"]
+```
+
+`session.secure` 默认为 `true`。设为 `false` 后，网关会话和上游封装 Cookie 均省略 `Secure`，名称分别为 `bonda-<服务 ID>` 和 `bonda-up.<服务 ID>.<原名>`。`HttpOnly`、`SameSite` 和 `Origin` 校验保持不变。业务系统自行签发的 Cookie 不受影响。
+
+HTTP 流量中的令牌和会话 Cookie 可能被截获。仅在隔离的开发网络中关闭此选项并使用测试账号。
+
 ## 接入配置示例
 
 ```yaml

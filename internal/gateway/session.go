@@ -14,6 +14,18 @@ import (
 var errSessionStore = errors.New("session store unavailable")
 
 const cookiePrefix = "__Host-bonda-"
+const devCookiePrefix = "bonda-"
+
+func cookiePrefixFor(secure bool) string {
+	if secure {
+		return cookiePrefix
+	}
+	return devCookiePrefix
+}
+
+func reservedCookie(name string, secure bool) bool {
+	return strings.HasPrefix(name, cookiePrefix) || !secure && strings.HasPrefix(name, devCookiePrefix)
+}
 
 type session struct {
 	key         string
@@ -27,6 +39,7 @@ type session struct {
 type sessions struct {
 	mu       sync.Mutex
 	ttl      time.Duration
+	secure   bool
 	entries  map[string]*session
 	redis    *redisSessions
 	watchers map[string]map[*sessionWatch]struct{}
@@ -39,7 +52,7 @@ type sessionWatch struct {
 
 func newSessions(ttl time.Duration) *sessions {
 	return &sessions{
-		ttl: ttl, entries: make(map[string]*session),
+		ttl: ttl, secure: true, entries: make(map[string]*session),
 		watchers: make(map[string]map[*sessionWatch]struct{}),
 	}
 }
@@ -49,8 +62,12 @@ func (store *sessions) lookup(request *http.Request, id string) *session {
 	return entry
 }
 
+func (store *sessions) cookieName(id string) string {
+	return cookiePrefixFor(store.secure) + id
+}
+
 func (store *sessions) lookupSession(request *http.Request, id string) (*session, error) {
-	cookies := request.CookiesNamed(cookiePrefix + id)
+	cookies := request.CookiesNamed(store.cookieName(id))
 	if len(cookies) != 1 || cookies[0].Value == "" {
 		return nil, nil
 	}
@@ -228,7 +245,7 @@ func (gateway *handler) control(response http.ResponseWriter, request *http.Requ
 	headers.Set("Access-Control-Allow-Credentials", "true")
 	const methods = "POST, DELETE, OPTIONS"
 	cookie := &http.Cookie{
-		Name: cookiePrefix + id, Path: "/", HttpOnly: true, Secure: true,
+		Name: gateway.store.cookieName(id), Path: "/", HttpOnly: true, Secure: gateway.store.secure,
 		SameSite: http.SameSiteLaxMode, MaxAge: -1,
 	}
 	if (request.Method == http.MethodPost || request.Method == http.MethodDelete) && len(request.CookiesNamed(cookie.Name)) > 1 {

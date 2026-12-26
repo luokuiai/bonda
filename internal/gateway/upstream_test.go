@@ -10,14 +10,17 @@ import (
 )
 
 func TestUpstreamCookieNames(t *testing.T) {
-	if !validUpstreamCookies([]string{"sid", "SID", "__Host-session", "csrf.token"}, "business") {
+	if !validUpstreamCookies([]string{"sid", "SID", "__Host-session", "csrf.token", "bonda-legacy"}, "business", true) {
 		t.Fatal("valid cookie names rejected")
+	}
+	if validUpstreamCookies([]string{"bonda-up.files.sid"}, "business", false) {
+		t.Fatal("accepted reserved development cookie")
 	}
 	for _, names := range [][]string{
 		nil, {""}, {"sid", "sid"}, {"sid", "bad name"}, {"a;b"}, {"*"}, {"sid*"},
 		{"business"}, {cookiePrefix + "reports"}, {cookiePrefix + "up.files.sid"},
 	} {
-		if validUpstreamCookies(names, "business") {
+		if validUpstreamCookies(names, "business", true) {
 			t.Errorf("accepted %q", names)
 		}
 	}
@@ -30,7 +33,7 @@ func upstreamTestRequest(id string, subject identity, login string, secret []byt
 	for _, cookie := range cookies {
 		in.AddCookie(cookie)
 	}
-	return upstreamRequest(in, in.Clone(in.Context()), id, []string{"sid", "csrf"}, subject, login, secret)
+	return upstreamRequest(in, in.Clone(in.Context()), id, []string{"sid", "csrf"}, subject, login, secret, true)
 }
 
 func upstreamTestResponse(request *http.Request, lines ...string) *http.Response {
@@ -154,7 +157,7 @@ func TestUpstreamDefaultIsolation(t *testing.T) {
 	if response := upstreamTestResponse(in, "sid=wrong"); len(response.Header.Values("Set-Cookie")) != 0 {
 		t.Fatal("unbound request allowed tool cookie")
 	}
-	out := upstreamRequest(in, in.Clone(in.Context()), "reports", []string{"sid"}, identity{"alice", ""}, "login", bytes.Repeat([]byte{1}, 32))
+	out := upstreamRequest(in, in.Clone(in.Context()), "reports", []string{"sid"}, identity{"alice", ""}, "login", bytes.Repeat([]byte{1}, 32), true)
 	if out.Header.Get("Origin") != "" {
 		t.Fatal("forwarded unchecked origin")
 	}
