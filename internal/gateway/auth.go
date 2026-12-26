@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 type identity struct {
@@ -100,8 +101,8 @@ type accessGrant struct {
 }
 
 func (gateway *handler) access(request *http.Request, id string) (accessGrant, int) {
-	if request.Method == "CONNECT" || request.Header.Get("Upgrade") != "" {
-		return accessGrant{}, http.StatusNotImplemented
+	if status := streamRequestStatus(request, gateway.cfg.Services[id].Streams, gateway.cfg.Session.AllowedOrigins); status != http.StatusNoContent {
+		return accessGrant{}, status
 	}
 	if request.Method != "GET" && request.Method != "HEAD" &&
 		!slices.Contains(gateway.cfg.Session.AllowedOrigins, single(request.Header, "Origin")) {
@@ -146,4 +147,29 @@ func (gateway *handler) access(request *http.Request, id string) (accessGrant, i
 		}
 	}
 	return accessGrant{subject, bound, credentials}, status
+}
+
+func (gateway *handler) guard(request, tool *http.Request, id string, grant accessGrant) (*http.Request, func()) {
+	cfg := gateway.cfg.Services[id].Streams
+	if !cfg.SSE && !cfg.WebSocket {
+		return tool, func() {}
+	}
+	publicURL := *request.URL
+	snapshot := &http.Request{Method: request.Method, URL: &publicURL, Header: grant.credentials.Clone()}
+	var watch func(func()) func()
+	var expiry time.Time
+	if bound := grant.bound; bound != nil {
+		snapshot.Header = make(http.Header)
+		snapshot.AddCookie(&http.Cookie{Name: cookiePrefix + id, Value: bound.key})
+		expiry = bound.expires
+		watch = func(cancel func()) func() {
+			return gateway.store.watch(bound.key, cancel)
+		}
+	}
+	snapshot.Header.Set("Origin", single(request.Header, "Origin"))
+	check := func(ctx context.Context) bool {
+		current, status := gateway.access(snapshot.WithContext(ctx), id)
+		return status == http.StatusNoContent && current.subject == grant.subject
+	}
+	return withStreamGuard(tool, cfg, check, watch, expiry)
 }

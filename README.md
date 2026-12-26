@@ -95,6 +95,10 @@ The default repository is `docker.io/luokuiai/bonda`. Set the Actions variable `
 
 Restrict who can push to release branches and create `v*` tags. Each stable tag updates `latest`, including patches to older release lines. All hotfix branches share `hotfix`. Pin a digest for reproducible deployments.
 
+To enable WebSocket or server-sent events (SSE), set `webSocket: true` or `sse: true` under the service's `streams` key. Both default to `false`. WebSocket requires an HTTP/1.1 upgrade and an `Origin` listed in `session.allowedOrigins`. Bonda does not negotiate WebSocket subprotocols. For SSE, the upstream must respond with `Content-Type: text/event-stream`.
+
+Bonda authorizes each connection before forwarding the request and rechecks active streams every 60 seconds by default. Set `streams.recheck` to change the interval. A failed check or a change in user or tenant closes the stream. Revoking or replacing a gateway session closes its streams immediately, as does session expiry.
+
 ## Test and build
 
 ```sh

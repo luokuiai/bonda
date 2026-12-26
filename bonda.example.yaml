@@ -25,6 +25,10 @@ services:
     upstream: http://reports:8080
     mode: auth_proxy
     identityHeader: X-Remote-User
+    streams:
+      webSocket: false
+      sse: false
+      recheck: 60s
   files:
     host: admin.example.com
     path: /apps/files/

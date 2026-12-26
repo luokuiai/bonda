@@ -133,6 +133,28 @@ Cache-Control: no-store
 
 只将路由允许的头转发给上游。清除业务凭据、租户选择头、网关 Cookie 和外部注入的身份头。示例中，报表应用通过 `X-Remote-User` 接收经验证的用户标识，文件应用只检查入口权限。禁止直接访问受保护的上游。
 
-当前版本透传 Accept、语言、压缩、内容类型、范围和条件请求头及 User-Agent。保留请求体与原始查询，业务凭据不得放入其中。工具响应删除 `Set-Cookie`、`Refresh` 和 `Access-Control-*`。CONNECT 和协议升级请求返回 `501`。
+当前版本透传 Accept、语言、压缩、内容类型、范围和条件请求头及 User-Agent。保留请求体与原始查询，业务凭据不得放入其中。工具响应删除原始 `Set-Cookie`、`Refresh` 和 `Access-Control-*`。
 
-保留前缀时，`Location` 仅允许以 `/` 开头且仍匹配本服务的路径。开启剥离时，网关还支持路径相对引用和与配置上游同源的绝对地址，恢复公开前缀并保留状态码、查询串和片段。跨服务、保留路径、协议相对地址、重复或不安全的跳转均返回 `502`，不返回原始 `Location`。`text/event-stream` 响应返回 `502`。
+保留前缀时，`Location` 仅允许以 `/` 开头且仍匹配本服务的路径。开启剥离时，网关还支持路径相对引用和与配置上游同源的绝对地址，恢复公开前缀并保留状态码、查询串和片段。跨服务、保留路径、协议相对地址、重复或不安全的跳转均返回 `502`，不返回原始 `Location`。
+
+## WebSocket 与 SSE 长连接
+
+在 `services.<服务 ID>.streams` 下按需启用协议。两种连接都使用服务的公开路径。Header 模式下先建立该服务的网关会话，Cookie 模式下由浏览器携带业务 Cookie。每次建连和重连都须通过业务授权。
+
+| 配置项 | 默认值 | 用途 |
+| --- | --- | --- |
+| `webSocket` | `false` | 允许 HTTP/1.1 WebSocket 升级 |
+| `sse` | `false` | 允许上游返回 `text/event-stream` 事件流 |
+| `recheck` | `60s` | 两种连接共用的授权复核周期。省略或设为零均使用默认值，负值会导致配置加载失败 |
+
+### WebSocket 握手
+
+使用无请求体的 HTTP/1.1 `GET`，携带 `Connection: Upgrade`、`Upgrade: websocket`、`Sec-WebSocket-Version: 13` 和有效的 `Sec-WebSocket-Key`。即使是 `GET`，也必须携带唯一且与 `session.allowedOrigins` 精确匹配的 `Origin`。网关不转发 `Sec-WebSocket-Protocol`，不支持子协议协商。浏览器调用 `new WebSocket(url)` 时请省略子协议参数。
+
+未启用 WebSocket、请求升级到其他协议或使用 `CONNECT` 时返回 `501`。启用后，来源缺失或不可信返回 `403`，握手版本或密钥无效返回 `400`。上游 `101` 响应的升级协议和 `Sec-WebSocket-Accept` 必须匹配本次握手，否则返回 `502`。
+
+### SSE 与断开处理
+
+浏览器可通过 `new EventSource("/apps/reports/events")` 订阅事件。网关根据上游响应的 `Content-Type` 识别 SSE，支持 `text/event-stream; charset=utf-8`。服务未启用 SSE 时，上游返回事件流会导致网关返回 `502`。仅发送 `Accept: text/event-stream` 并收到普通响应时不会启动周期复核。
+
+长连接建立后，网关按 `recheck` 周期调用原业务授权接口。授权被拒绝、超时、响应无效或用户、租户发生变化时，网关断开连接。网关会话被删除、替换或到期时，关联连接立即断开。此时已无法返回新的 HTTP 状态码，客户端应通过 WebSocket 的 `close` 或 EventSource 的 `error` 事件处理断开。
