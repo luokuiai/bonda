@@ -1,13 +1,17 @@
 package gateway
 
 import (
+	"context"
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 )
+
+var errSessionStore = errors.New("session store unavailable")
 
 const cookiePrefix = "__Host-bonda-"
 
@@ -21,58 +25,154 @@ type session struct {
 }
 
 type sessions struct {
-	mu      sync.Mutex
-	ttl     time.Duration
-	entries map[string]*session
+	mu       sync.Mutex
+	ttl      time.Duration
+	entries  map[string]*session
+	watchers map[string]map[*sessionWatch]struct{}
+}
+
+type sessionWatch struct {
+	closeStream func()
 }
 
 func newSessions(ttl time.Duration) *sessions {
-	return &sessions{ttl: ttl, entries: make(map[string]*session)}
+	return &sessions{
+		ttl: ttl, entries: make(map[string]*session),
+		watchers: make(map[string]map[*sessionWatch]struct{}),
+	}
 }
 
 func (store *sessions) lookup(request *http.Request, id string) *session {
-	cookies := request.CookiesNamed(cookiePrefix + id)
-	if len(cookies) != 1 {
-		return nil
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	entry := store.entries[cookies[0].Value]
-	if entry == nil || entry.service != id || !time.Now().Before(entry.expires) {
-		return nil
-	}
+	entry, _ := store.lookupSession(request, id)
 	return entry
 }
 
-func (store *sessions) create(id string, credentials http.Header, subject identity) string {
+func (store *sessions) lookupSession(request *http.Request, id string) (*session, error) {
+	cookies := request.CookiesNamed(cookiePrefix + id)
+	if len(cookies) != 1 || cookies[0].Value == "" {
+		return nil, nil
+	}
+	entry, err := store.load(request.Context(), cookies[0].Value)
+	if entry != nil && entry.service != id {
+		return nil, nil
+	}
+	return entry, err
+}
+
+func (store *sessions) load(ctx context.Context, key string) (*session, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	entry := store.entries[key]
+	if entry == nil || !time.Now().Before(entry.expires) {
+		return nil, nil
+	}
+	return entry, nil
+}
+
+func (store *sessions) create(id string, credentials http.Header, subject identity) string {
+	key, _ := store.rotate(context.Background(), nil, id, credentials, subject)
+	return key
+}
+
+func (store *sessions) rotate(ctx context.Context, previous *session, id string, credentials http.Header, subject identity) (string, error) {
 	entry := &session{
 		key: rand.Text(), service: id, credentials: credentials,
 		subject: subject, expires: time.Now().Add(store.ttl),
 	}
+	store.mu.Lock()
+	if store.entries == nil || previous != nil && store.entries[previous.key] != previous {
+		store.mu.Unlock()
+		return "", errSessionStore
+	}
+	if previous != nil {
+		previous.timer.Stop()
+		delete(store.entries, previous.key)
+	}
 	store.entries[entry.key] = entry
-	entry.timer = time.AfterFunc(store.ttl, func() { store.remove(entry) })
-	return entry.key
+	entry.timer = time.AfterFunc(time.Until(entry.expires), func() { store.remove(entry) })
+	store.mu.Unlock()
+	if previous != nil {
+		store.notify(previous.key)
+	}
+	return entry.key, nil
 }
 
 func (store *sessions) remove(entry *session) {
+	_ = store.revoke(entry)
+}
+
+func (store *sessions) revoke(entry *session) error {
 	if entry == nil {
-		return
+		return nil
 	}
+	digest := entry.key
 	store.mu.Lock()
-	defer store.mu.Unlock()
 	entry.timer.Stop()
 	delete(store.entries, entry.key)
+	store.mu.Unlock()
+	store.notify(digest)
+	return nil
+}
+
+func (store *sessions) watch(key string, closeStream func()) func() {
+	digest := key
+	watcher := &sessionWatch{closeStream: closeStream}
+	store.mu.Lock()
+	if store.watchers == nil {
+		store.mu.Unlock()
+		closeStream()
+		return func() {}
+	}
+	if store.watchers[digest] == nil {
+		store.watchers[digest] = make(map[*sessionWatch]struct{})
+	}
+	store.watchers[digest][watcher] = struct{}{}
+	store.mu.Unlock()
+
+	entry, err := store.load(context.Background(), key)
+	if err != nil || entry == nil {
+		store.notify(digest)
+	}
+	return func() {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		delete(store.watchers[digest], watcher)
+		if len(store.watchers[digest]) == 0 {
+			delete(store.watchers, digest)
+		}
+	}
+}
+
+func (store *sessions) notify(digest string) {
+	store.mu.Lock()
+	watchers := store.watchers[digest]
+	delete(store.watchers, digest)
+	store.mu.Unlock()
+	closeStreams(watchers)
+}
+
+func closeStreams(watchers map[*sessionWatch]struct{}) {
+	for watcher := range watchers {
+		watcher.closeStream()
+	}
 }
 
 func (store *sessions) clear() {
 	store.mu.Lock()
-	defer store.mu.Unlock()
+	if store.watchers == nil {
+		store.mu.Unlock()
+		return
+	}
 	for _, entry := range store.entries {
 		entry.timer.Stop()
 	}
-	clear(store.entries)
+	store.entries = nil
+	watchers := store.watchers
+	store.watchers = nil
+	store.mu.Unlock()
+	for _, group := range watchers {
+		closeStreams(group)
+	}
 }
 
 func (gateway *handler) control(response http.ResponseWriter, request *http.Request, host string) {
@@ -99,6 +199,10 @@ func (gateway *handler) control(response http.ResponseWriter, request *http.Requ
 		Name: cookiePrefix + id, Path: "/", HttpOnly: true, Secure: true,
 		SameSite: http.SameSiteLaxMode, MaxAge: -1,
 	}
+	if (request.Method == http.MethodPost || request.Method == http.MethodDelete) && len(request.CookiesNamed(cookie.Name)) > 1 {
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	switch request.Method {
 	case http.MethodOptions:
 		names := append([]string{cfg.Auth.Credential.Name}, cfg.Auth.ContextHeaders...)
@@ -110,20 +214,34 @@ func (gateway *handler) control(response http.ResponseWriter, request *http.Requ
 			response.WriteHeader(status)
 			return
 		}
+		previous, err := gateway.store.lookupSession(request, id)
+		if err != nil {
+			response.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		subject, status := gateway.authorize(request.Context(), id, "GET", svc.Path, credentials)
 		if status != http.StatusNoContent {
 			if status == http.StatusUnauthorized || status == http.StatusForbidden {
-				gateway.store.remove(gateway.store.lookup(request, id))
+				if err := gateway.store.revoke(previous); err != nil {
+					status = http.StatusServiceUnavailable
+				}
 			}
 			response.WriteHeader(status)
 			return
 		}
-		gateway.store.remove(gateway.store.lookup(request, id))
-		cookie.Value = gateway.store.create(id, credentials, subject)
+		cookie.Value, err = gateway.store.rotate(request.Context(), previous, id, credentials, subject)
+		if err != nil {
+			response.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		cookie.MaxAge = int(cfg.Session.TTL.Seconds())
 		http.SetCookie(response, cookie)
 	case http.MethodDelete:
-		gateway.store.remove(gateway.store.lookup(request, id))
+		entry, err := gateway.store.lookupSession(request, id)
+		if err != nil || gateway.store.revoke(entry) != nil {
+			response.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		http.SetCookie(response, cookie)
 	default:
 		headers.Set("Allow", methods)

@@ -110,7 +110,11 @@ func (gateway *handler) access(request *http.Request, id string) (accessGrant, i
 	var credentials http.Header
 	var bound *session
 	if gateway.cfg.Auth.Credential.Type == "header" {
-		bound = gateway.store.lookup(request, id)
+		var err error
+		bound, err = gateway.store.lookupSession(request, id)
+		if err != nil {
+			return accessGrant{}, http.StatusServiceUnavailable
+		}
 		if bound == nil {
 			return accessGrant{}, http.StatusUnauthorized
 		}
@@ -128,9 +132,17 @@ func (gateway *handler) access(request *http.Request, id string) (accessGrant, i
 			status = http.StatusForbidden
 		}
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
-			gateway.store.remove(bound)
-		} else if gateway.store.lookup(request, id) != bound {
-			return accessGrant{}, http.StatusUnauthorized
+			if err := gateway.store.revoke(bound); err != nil {
+				return accessGrant{}, http.StatusServiceUnavailable
+			}
+		} else if status == http.StatusNoContent {
+			current, err := gateway.store.lookupSession(request, id)
+			if err != nil {
+				return accessGrant{}, http.StatusServiceUnavailable
+			}
+			if current == nil || current.key != bound.key || current.subject != bound.subject {
+				return accessGrant{}, http.StatusUnauthorized
+			}
 		}
 	}
 	return accessGrant{subject, bound, credentials}, status
